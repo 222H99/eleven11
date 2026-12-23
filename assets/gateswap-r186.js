@@ -97,6 +97,16 @@
       f.srcdoc=src;
     }catch(e){}
     ov.appendChild(f);
+    /* r324：开屏只负责放动画，进不进由用户点「进入」决定。
+       以前 entering 后 2.8 秒自动 finish、12 秒硬退场、随便点一下就跳过，
+       动画还没放完人就进主界面了。 */
+    var goBtn=document.createElement('button');
+    goBtn.id='e11-intro-go'; goBtn.type='button'; goBtn.textContent='进入';
+    goBtn.style.cssText='position:absolute;left:50%;transform:translateX(-50%);bottom:calc(42px + env(safe-area-inset-bottom,0px));z-index:9;border:0;border-radius:999px;padding:13px 48px;font:600 16px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;letter-spacing:.06em;color:'+(dark?'#0b0b0c':'#ffffff')+';background:'+(dark?'rgba(255,255,255,.92)':'rgba(20,20,22,.88)')+';box-shadow:0 10px 30px rgba(0,0,0,.28);opacity:0;transition:opacity .4s ease;pointer-events:none;';
+    ov.appendChild(goBtn);
+    var btnShown=0;
+    function showGo(){ if(btnShown) return; btnShown=1; goBtn.style.opacity='1'; goBtn.style.pointerEvents='auto'; }
+    goBtn.addEventListener('click',function(e){ try{e.preventDefault();e.stopPropagation();}catch(x){} finish(); });
     document.documentElement.appendChild(ov);
     if(dark){
       setTimeout(function(){ try{ var d=f.contentDocument; if(d&&d.documentElement){ d.documentElement.classList.add('ui-dark') } }catch(e){} },60);
@@ -122,24 +132,17 @@
       try{
         var d=f.contentDocument, b=d&&d.body;
         if(b){
-          if(stage<1&&b.classList.contains('entering')){ stage=1; setTimeout(finish,2800); }
+          if(stage<1&&b.classList.contains('entering')){ stage=1; setTimeout(showGo,1400); }
 
         }
       }catch(e){}
-      if(Date.now()-t0>12000){ clearInterval(timer); finish(); }
+      if(Date.now()-t0>12000){ clearInterval(timer); showGo(); }
     },350);
     /* r305：这层是 fixed + z-index 21 亿的开屏，一旦 iframe 里没抛 entering，
        以前要挂满 120 秒，整页都被它盖住 —— 用户换了背景当然“没生效”。
        现在：12 秒硬退场 + 用户一碰就走（1.2 秒后武装，避免误触秒过）。 */
-    setTimeout(function(){
-      try{
-        document.addEventListener('pointerdown',function __introSkip(){
-          document.removeEventListener('pointerdown',__introSkip,true);
-          try{clearInterval(timer)}catch(e){}
-          finish();
-        },true);
-      }catch(e){}
-    },1200);
+    /* r324：这里原来“碰一下就走”，动画没放完就被误触跳过。现在只认「进入」按钮。 */
+    setTimeout(showGo,6000);
   }
 
   function __killIntroOv(){

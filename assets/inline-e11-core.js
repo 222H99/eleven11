@@ -151,7 +151,7 @@ function __notifyIconRaw(){return new Promise(function(t){try{if(__notifyIconCac
          现在等 2.5s，仍然拿不到就自己注册一次再等。 */
       if(t)return t;
       try{
-        if(navigator.serviceWorker.register)return navigator.serviceWorker.register("./sw.js").then(function(){
+        /* r321：这里原来 ready 超时后再 register 一次，会和启动时的注册并发，Chrome 报 "Failed to update a ServiceWorker ... invalid state"，随后缓存与事件绑定都不稳。改成只查已有注册，注册统一交给启动脚本。 */if(navigator.serviceWorker.getRegistration)return navigator.serviceWorker.getRegistration().then(function(r){return r||null}).catch(function(){return null});if(false)return navigator.serviceWorker.register("./sw.js").then(function(){
           return Promise.race([navigator.serviceWorker.ready.catch(function(){return null}),
             new Promise(function(r){setTimeout(function(){r(null)},1800)})]);
         }).then(function(r){return r||null}).catch(function(){return null});
