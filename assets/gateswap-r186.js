@@ -120,6 +120,19 @@
         },true);
         document.documentElement.appendChild(g);
         requestAnimationFrame(function(){ g.style.opacity='1'; });
+        /* 开屏 iframe 自己也有个 ENTER ↵，让它也能进（动画播完后才响应，避免误触） */
+        try{
+          var d=f.contentDocument;
+          if(d && !d.__e11GoBound){
+            d.__e11GoBound=1;
+            d.addEventListener('click',function(ev){
+              if(stage<1) return;
+              try{ ev.preventDefault(); ev.stopPropagation(); }catch(x){}
+              try{ clearInterval(timer) }catch(x){}
+              finish();
+            },true);
+          }
+        }catch(e){}
       }catch(e){}
     }
     function finish(){
@@ -198,7 +211,17 @@
 
   /* 启动 */
   function boot(){
-    if(onceGate()){ markPassed(); window.__aboutDone=1; setGate('home'); hideAbout(); hideLock(); setTimeout(enter,80); return; }
+    /* r318g：boot 会被调两次（DOMContentLoaded + 900ms 兜底），必须防重入，
+       否则第二次直接 enter() 会把刚建好的开屏删掉。 */
+    if(window.__e11BootIn) return;
+    window.__e11BootIn = 1;
+    if(onceGate()){
+      markPassed(); window.__aboutDone=1; setGate('home'); hideAbout(); hideLock();
+      /* 用户要求：每次进站都先看开屏，点「进入」才进主界面。
+         以前这里直接 enter()，等于开屏被整个跳过。 */
+      buildIntro(function(){ enter(); });
+      return;
+    }
     setGate('lock'); showLock();
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
