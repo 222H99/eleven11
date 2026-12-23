@@ -102,37 +102,30 @@
       setTimeout(function(){ try{ var d=f.contentDocument; if(d&&d.documentElement){ d.documentElement.classList.add('ui-dark') } }catch(e){} },60);
       setTimeout(function(){ try{ var d=f.contentDocument; if(d&&d.documentElement){ d.documentElement.classList.add('ui-dark') } }catch(e){} },500);
     }
-    var done=0;
+    var done=0, armed=0;
     function killGo(){ try{ var g=document.getElementById('e11-intro-go'); if(g&&g.parentNode) g.parentNode.removeChild(g); }catch(e){} }
-    function showGo(){
+    /* r318i：不要额外按钮了（用户嫌丑）。开屏播完后，点开屏画面本身
+       （里面的 ENTER ↵，或者画面任意处）就进入；不显示任何多余元素。 */
+    function armSkip(){
+      if(armed||done) return; armed=1;
       try{
-        if(done||document.getElementById('e11-intro-go')) return;
-        var g=document.createElement('button'); g.id='e11-intro-go'; g.type='button'; g.textContent='进入';
-        g.style.cssText='position:fixed;left:50%;bottom:54px;transform:translateX(-50%);z-index:2147483601;'+
-          'padding:13px 48px;border:0;border-radius:999px;font-size:16px;font-weight:600;letter-spacing:3px;'+
-          'cursor:pointer;opacity:0;transition:opacity .5s ease;font-family:inherit;'+
-          (dark?'background:#f2f2f4;color:#111214;box-shadow:0 8px 28px rgba(0,0,0,.55);'
-               :'background:#111214;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.18);');
-        g.addEventListener('click',function(e){
-          try{ e.preventDefault(); e.stopPropagation(); }catch(x){}
+        var d=f.contentDocument;
+        if(d && !d.__e11GoBound){
+          d.__e11GoBound=1;
+          d.addEventListener('click',function(ev){
+            if(done) return;
+            try{ ev.preventDefault(); ev.stopPropagation(); }catch(x){}
+            try{ clearInterval(timer) }catch(x){}
+            finish();
+          },true);
+        }
+      }catch(e){}
+      try{
+        ov.addEventListener('click',function(ev){
+          if(done) return;
           try{ clearInterval(timer) }catch(x){}
           finish();
         },true);
-        document.documentElement.appendChild(g);
-        requestAnimationFrame(function(){ g.style.opacity='1'; });
-        /* 开屏 iframe 自己也有个 ENTER ↵，让它也能进（动画播完后才响应，避免误触） */
-        try{
-          var d=f.contentDocument;
-          if(d && !d.__e11GoBound){
-            d.__e11GoBound=1;
-            d.addEventListener('click',function(ev){
-              if(stage<1) return;
-              try{ ev.preventDefault(); ev.stopPropagation(); }catch(x){}
-              try{ clearInterval(timer) }catch(x){}
-              finish();
-            },true);
-          }
-        }catch(e){}
       }catch(e){}
     }
     function finish(){
@@ -155,14 +148,14 @@
       try{
         var d=f.contentDocument, b=d&&d.body;
         if(b){
-          if(stage<1&&b.classList.contains('entering')){ stage=1; setTimeout(showGo,1400); }
+          if(stage<1&&b.classList.contains('entering')){ stage=1; setTimeout(armSkip,1400); }
         }
       }catch(e){}
-      /* 12 秒兜底：只把「进入」按钮亮出来，绝不自己进场 */
-      if(stage<1&&Date.now()-t0>12000){ stage=1; clearInterval(timer); showGo(); }
+      /* 12 秒兜底：只是把「点画面可进入」打开，绝不自己进场 */
+      if(stage<1&&Date.now()-t0>12000){ stage=1; clearInterval(timer); armSkip(); }
     },350);
-    /* 按钮最晚 6 秒出现（iframe 里没抛 entering 也不会把人锁死在开屏） */
-    setTimeout(function(){ if(stage<1){ stage=1; try{clearInterval(timer)}catch(e){} } showGo(); },6000);
+    /* 最晚 6 秒放开「点画面进入」（iframe 里没抛 entering 也不会把人锁死在开屏） */
+    setTimeout(function(){ if(stage<1){ stage=1; try{clearInterval(timer)}catch(e){} } armSkip(); },6000);
   }
 
   function __killIntroOv(){
@@ -216,10 +209,9 @@
     if(window.__e11BootIn) return;
     window.__e11BootIn = 1;
     if(onceGate()){
+      /* 开屏只有第一次有：看过的直接进主界面 */
       markPassed(); window.__aboutDone=1; setGate('home'); hideAbout(); hideLock();
-      /* 用户要求：每次进站都先看开屏，点「进入」才进主界面。
-         以前这里直接 enter()，等于开屏被整个跳过。 */
-      buildIntro(function(){ enter(); });
+      setTimeout(enter,80);
       return;
     }
     setGate('lock'); showLock();
