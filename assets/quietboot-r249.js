@@ -12,23 +12,34 @@
     }
   } catch (e) { }
 
-  /* r275：旧 SW 清理改为「每台设备只做一次」。
-     原来每次启动都注销所有 SW，会把 core 刚注册的新 SW 立刻干掉，
-     结果永远没有离线缓存 → 打开慢、弱网白屏、PWA 更新检测失效。 */
+  /* r318b：原来「每次启动注销全部 SW，然后在 .then 里再注册」会造成
+     ① 把 core 刚注册的新 SW 立刻干掉；② 与 core 的 register 并发 →
+     "Failed to update a ServiceWorker ... invalid state" → 按钮偶发点不动。
+     现在：只注销 scriptURL 不含 sw.js 的外来注册；注册与清理彻底解耦、无条件执行。 */
   try {
     if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-      var SWCLEAN = 'e11.swCleanup.v2', cleaned = false;
+      var SWCLEAN = 'e11.swCleanup.v3', cleaned = false;
       try { cleaned = localStorage.getItem(SWCLEAN) === '1'; } catch (e) { }
       if (!cleaned) {
         navigator.serviceWorker.getRegistrations().then(function (list) {
           var ps = [];
-          for (var i = 0; i < list.length; i++) { try { ps.push(list[i].unregister()); } catch (e) { } }
+          for (var i = 0; i < list.length; i++) {
+            try {
+              var u = (list[i].active || list[i].waiting || list[i].installing || {}).scriptURL || '';
+              if (u.indexOf('sw.js') === -1) ps.push(list[i].unregister());
+            } catch (e) { }
+          }
           return Promise.all(ps);
         }).then(function () {
           try { localStorage.setItem(SWCLEAN, '1'); } catch (e) { }
-          try { navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }); } catch (e) { }
         }).catch(function () { });
       }
+      /* 注册：只在还没有 controller 时做一次，失败不抛 */
+      try {
+        if (!navigator.serviceWorker.controller) {
+          navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(function () { });
+        }
+      } catch (e) { }
     }
   } catch (e) { }
 

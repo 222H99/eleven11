@@ -28,8 +28,13 @@
          真图都在 IndexedDB 的 bigimg: 里，localStorage 这份只是兜底，所以这里
          统一把超过 1500 字符的 data:image 串剥成空，纯图值直接不写。 */
       var RE_BIGDATA=/"(data:image\/[a-z0-9.+\-]+;base64,[^"]{1500,})"/gi;
+      /* r318b：这两个键是头像 / 主页背景 / 字卡头像的「最后一份可用图」。
+         以前在这里被剥成空串，恢复时又把页面上的头像写成空 → 头像变两个字、背景不显示。
+         现在整键原样保留，不再剥。 */
+      var KEEP_FULL={"e11.keep4.v1":1,"e11.cardface.v1":1};
       function slimBig(k,nv){
         try{
+          if(KEEP_FULL[k]) return nv;
           if(nv.length>1500 && /^data:image\/[a-z0-9.+\-]+;base64,/i.test(nv)) return "";  /* 整个值就是一张图：真图在 IndexedDB，不落 localStorage */
           if(nv.length>20000 && nv.indexOf("data:image")>-1){
             RE_BIGDATA.lastIndex=0;
@@ -68,8 +73,8 @@
       /* r317 一次性：老版本已经把这几个「图片保险」键写到几百 KB~1MB 了，
          只拦新写入不够，升级后要主动把它们瘦一次（真图都在 IndexedDB）。 */
       try{
-        if(localStorage.getItem("e11.slim.v1")!=="317"){
-          ["e11.cardface.v1","e11.keep4.v1","e11.safety.core.v1","e11.appearanceText.v1","e11.musicRoom","e11.socialBak.v1"].forEach(function(k){
+        if(localStorage.getItem("e11.slim.v1")!=="318b"){
+          ["e11.safety.core.v1","e11.appearanceText.v1","e11.musicRoom","e11.socialBak.v1"].forEach(function(k){
             try{
               var v=localStorage.getItem(k); if(!v||v.length<8000) return;
               RE_BIGDATA.lastIndex=0;

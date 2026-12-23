@@ -103,8 +103,28 @@
       setTimeout(function(){ try{ var d=f.contentDocument; if(d&&d.documentElement){ d.documentElement.classList.add('ui-dark') } }catch(e){} },500);
     }
     var done=0;
+    function killGo(){ try{ var g=document.getElementById('e11-intro-go'); if(g&&g.parentNode) g.parentNode.removeChild(g); }catch(e){} }
+    function showGo(){
+      try{
+        if(done||document.getElementById('e11-intro-go')) return;
+        var g=document.createElement('button'); g.id='e11-intro-go'; g.type='button'; g.textContent='进入';
+        g.style.cssText='position:fixed;left:50%;bottom:54px;transform:translateX(-50%);z-index:2147483601;'+
+          'padding:13px 48px;border:0;border-radius:999px;font-size:16px;font-weight:600;letter-spacing:3px;'+
+          'cursor:pointer;opacity:0;transition:opacity .5s ease;font-family:inherit;'+
+          (dark?'background:#f2f2f4;color:#111214;box-shadow:0 8px 28px rgba(0,0,0,.55);'
+               :'background:#111214;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.18);');
+        g.addEventListener('click',function(e){
+          try{ e.preventDefault(); e.stopPropagation(); }catch(x){}
+          try{ clearInterval(timer) }catch(x){}
+          finish();
+        },true);
+        document.documentElement.appendChild(g);
+        requestAnimationFrame(function(){ g.style.opacity='1'; });
+      }catch(e){}
+    }
     function finish(){
       if(done) return; done=1;
+      killGo();
       lsSet(K_DONE,'1'); lsSet(K_ONCE,'1');
       setGate('home'); window.__aboutDone=1;
       try{sessionStorage.setItem('e11.aboutAck.v1','1')}catch(e){}
@@ -122,28 +142,19 @@
       try{
         var d=f.contentDocument, b=d&&d.body;
         if(b){
-          if(stage<1&&b.classList.contains('entering')){ stage=1; setTimeout(finish,2800); }
-
+          if(stage<1&&b.classList.contains('entering')){ stage=1; setTimeout(showGo,1400); }
         }
       }catch(e){}
-      if(Date.now()-t0>12000){ clearInterval(timer); finish(); }
+      /* 12 秒兜底：只把「进入」按钮亮出来，绝不自己进场 */
+      if(stage<1&&Date.now()-t0>12000){ stage=1; clearInterval(timer); showGo(); }
     },350);
-    /* r305：这层是 fixed + z-index 21 亿的开屏，一旦 iframe 里没抛 entering，
-       以前要挂满 120 秒，整页都被它盖住 —— 用户换了背景当然“没生效”。
-       现在：12 秒硬退场 + 用户一碰就走（1.2 秒后武装，避免误触秒过）。 */
-    setTimeout(function(){
-      try{
-        document.addEventListener('pointerdown',function __introSkip(){
-          document.removeEventListener('pointerdown',__introSkip,true);
-          try{clearInterval(timer)}catch(e){}
-          finish();
-        },true);
-      }catch(e){}
-    },1200);
+    /* 按钮最晚 6 秒出现（iframe 里没抛 entering 也不会把人锁死在开屏） */
+    setTimeout(function(){ if(stage<1){ stage=1; try{clearInterval(timer)}catch(e){} } showGo(); },6000);
   }
 
   function __killIntroOv(){
     try{var o=document.getElementById('e11-intro-ov');if(o&&o.parentNode)o.parentNode.removeChild(o);
+      var g=document.getElementById('e11-intro-go');if(g&&g.parentNode)g.parentNode.removeChild(g);
       window.__e11IntroGone=1;}catch(e){}
   }
   function enter(){
@@ -176,7 +187,8 @@
   document.addEventListener('click',function(e){
     var b=e.target&&e.target.closest?e.target.closest('#about-agree-btn'):null;
     if(!b||window.__aboutViewer) return;
-    if(!lockOk()) return;
+    /* r318b：原来这里卡 lockOk()，没设密码的设备点「同意并进入」直接 return，
+       表现就是「作者声明点不动、进不去」。声明页本来就是锁屏之后才出现的，去掉这层拦截。 */
     e.preventDefault(); e.stopImmediatePropagation();
     window.__aboutDone=1;
     try{sessionStorage.setItem('e11.aboutAck.v1','1')}catch(x){}
