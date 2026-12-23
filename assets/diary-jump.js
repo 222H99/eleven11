@@ -1,0 +1,1 @@
+(function(){document.addEventListener("click",function(e){var t=e.target&&e.target.closest?e.target.closest("#me-nav-diary"):null;if(!t)return;var ed=document.querySelector("#me-page-2 .h3-editing,#me-page-3 .h3-editing,.me-app.cp-jiggle,.me-app.jiggle");if(ed)return;e.preventDefault();e.stopPropagation();try{window.__diaryFeedOpen&&window.__diaryFeedOpen()}catch(_){}},true)})();
