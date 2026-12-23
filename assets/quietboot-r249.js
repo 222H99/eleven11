@@ -34,12 +34,9 @@
           try { localStorage.setItem(SWCLEAN, '1'); } catch (e) { }
         }).catch(function () { });
       }
-      /* 注册：只在还没有 controller 时做一次，失败不抛 */
-      try {
-        if (!navigator.serviceWorker.controller) {
-          navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(function () { });
-        }
-      } catch (e) { }
+      /* r318f：这里不再 register —— 注册统一交给 core 的主注册。
+         原来两处同时 register 同一个 sw.js，会报
+         "Failed to update a ServiceWorker ... invalid state"，并让首屏按钮偶发无响应。 */
     }
   } catch (e) { }
 
