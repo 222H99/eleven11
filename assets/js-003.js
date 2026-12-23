@@ -1,0 +1,1 @@
+(function(){try{var p=location.pathname||"",m=p.match(/^\/app\/[^\/]+\/?$/);if(/^https?:$/.test(location.protocol)&&m&&!/\/$/.test(p)){document.write('<base href="'+location.origin+m[0].replace(/\/$/,"")+'/">')}}catch(e){}})();
