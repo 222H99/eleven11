@@ -227,15 +227,17 @@
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
   setTimeout(boot,900);
 
-  /* r305 watchdog：已经进主界面了，开屏层还赖着就摘掉（最多再等 6 秒） */
+  /* r318h：老用户（onceGate）路径下 phase 一进来就是 home，
+     原来的 watchdog 6 秒后会把刚播起来的开屏直接摘掉 —— 表现为“开屏一闪就自己进去了”。
+     现在只有已经标记过入场（__e11IntroGone）时才清理残留，绝不主动摘正在播的开屏。 */
   (function(){
-    var born=0;
     setInterval(function(){
       try{
+        if(!window.__e11IntroGone) return;
         var o=document.getElementById('e11-intro-ov');
-        if(!o){ born=0; return; }
-        if(!born) born=Date.now();
-        if(phase()==='home' && Date.now()-born>6000) __killIntroOv();
+        if(o && o.parentNode) o.parentNode.removeChild(o);
+        var g=document.getElementById('e11-intro-go');
+        if(g && g.parentNode) g.parentNode.removeChild(g);
       }catch(e){}
     },1000);
   })();
