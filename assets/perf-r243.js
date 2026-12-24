@@ -32,6 +32,50 @@
          以前在这里被剥成空串，恢复时又把页面上的头像写成空 → 头像变两个字、背景不显示。
          现在整键原样保留，不再剥。 */
       var KEEP_FULL={"e11.keep4.v1":1,"e11.cardface.v1":1};
+      /* r323：这两个键豁免"剥图"，但页面每次保存都会把原图整段写回来，
+         事后压缩永远追不上（压完又被覆盖 → 文字存储反复涨回 2MB）。
+         这里在写入通道口就把大图异步压到 200px 再落盘，压完直接覆盖原值。 */
+      var SLIMQ={}, SLIM_MAX=200, SLIM_Q=0.62;
+      function slimImg(u){
+        return new Promise(function(res){
+          var im=new Image(), done=0;
+          function fin(v){ if(done) return; done=1; res(v) }
+          im.onload=function(){
+            try{
+              var s=Math.min(1,SLIM_MAX/Math.max(im.width||1,im.height||1));
+              var c=document.createElement('canvas');
+              c.width=Math.max(1,Math.round((im.width||1)*s));
+              c.height=Math.max(1,Math.round((im.height||1)*s));
+              var x=c.getContext('2d');
+              x.fillStyle='#fff'; x.fillRect(0,0,c.width,c.height);
+              x.drawImage(im,0,0,c.width,c.height);
+              var o=c.toDataURL('image/jpeg',SLIM_Q);
+              fin(o.length<u.length*0.8?o:u);
+            }catch(e){ fin(u) }
+          };
+          im.onerror=function(){ fin(u) };
+          im.src=u;
+          setTimeout(function(){ fin(u) },4500);
+        });
+      }
+      function asyncSlim(k,nv){
+        if(SLIMQ[k]) return;
+        SLIMQ[k]=1;
+        var RE=/data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]{80000,}/g;
+        var hits=nv.match(RE)||[];
+        var uniq=[], seen={};
+        hits.forEach(function(u){ if(!seen[u]){seen[u]=1;uniq.push(u)} });
+        uniq=uniq.slice(0,4);
+        if(!uniq.length){ delete SLIMQ[k]; return }
+        Promise.all(uniq.map(function(u){ return slimImg(u).then(function(n){return {f:u,t:n}}) })).then(function(arr){
+          var out=nv;
+          arr.forEach(function(p){ if(p.t&&p.t!==p.f) out=out.split(p.f).join(p.t) });
+          if(out!==nv){
+            try{ orig.call(localStorage,k,out); lastVal[k]=out; }catch(e){}
+            try{ window.renderStorageInfo&&window.renderStorageInfo() }catch(e){}
+          }
+        }).catch(function(){}).then(function(){ delete SLIMQ[k] });
+      }
       function slimBig(k,nv){
         try{
           if(KEEP_FULL[k]) return nv;
@@ -58,7 +102,8 @@
       P.setItem=function(k,v){
         try{
           var nv=slimBig(k,String(v));
-          if(nv==="") return;                          /* 纯图片值：交给 IndexedDB，不占文字存储 */
+          if(nv==="") return;
+          if(KEEP_FULL[k] && nv.length>100000) asyncSlim(k,nv);                          /* 纯图片值：交给 IndexedDB，不占文字存储 */
           if(lastVal[k]===nv && !Object.prototype.hasOwnProperty.call(pend,k)) return; /* 同值不写 */
           if(nv.length>MAXBIG){                        /* 大对象：延迟合并写，成功后才算写过 */
             pend[k]=nv;
