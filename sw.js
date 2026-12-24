@@ -4,7 +4,7 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r321";
+const E11_BUILD = "2026-12-24v384r322";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
@@ -101,6 +101,16 @@ async function notifyClients(build) {
     for (const w of ws) { try { w.postMessage({ type: "e11-newer", build }); } catch (_) {} }
   } catch (_) {}
 }
+
+
+/* r322：页面主动问"有没有新版"（visibilitychange / 定时 update 都会问）。
+   以前没这个监听，页面发 query-build 石沉大海，所以常驻页面永远发现不了新版。 */
+self.addEventListener("message", (e) => {
+  const d = (e && e.data) || {};
+  if (d.type !== "query-build" && d.type !== "e11-check") return;
+  const job = checkUpdate();
+  try { e.waitUntil(job); } catch (_) { job.catch(() => {}); }
+});
 
 self.addEventListener("fetch", (e) => {
   const req = e.request;
