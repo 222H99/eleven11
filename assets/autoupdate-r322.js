@@ -202,7 +202,12 @@
         .then(function (r) { return r.ok ? r.json() : null })
         .then(function (j) {
           var v = j && j.build;
-          if (!isNewer(v, cur)) return;
+          if (!isNewer(v, cur)) {
+            /* r337：确认自己就是最新，给核心的自动更新逻辑打个"刚更新过"的戳，
+               免得它每次进站都自己强制跳一次（用户感知就是"打开就重载"）。 */
+            try { localStorage.setItem("e11.updAt.v1", String(Date.now())) } catch (e) {}
+            return;
+          }
           window.__pendingBuild = v;
           showUpdateBar(v);   /* r335：轮询只提示，永不自己跳转 */
         })
