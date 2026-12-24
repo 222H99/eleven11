@@ -9,7 +9,7 @@
   if (window.__e11StoreSlim) return;
   window.__e11StoreSlim = 1;
 
-  var BIG = 40000, MAXPX = 200, Q = 0.62;
+  var BIG=24000, MAXPX=160, Q = 0.62;
   var RE = /data:image\/(?:png|jpe?g|webp);base64,[A-Za-z0-9+/=]+/g;
   var SKIP = { "e11.insSlim.v1": 1, "e11.photos.cleared.v1": 1 };
 
