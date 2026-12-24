@@ -104,25 +104,29 @@
     }
     var done=0, armed=0;
     function killGo(){ try{ var g=document.getElementById('e11-intro-go'); if(g&&g.parentNode) g.parentNode.removeChild(g); }catch(e){} }
-    /* r318i：不要额外按钮了（用户嫌丑）。开屏播完后，点开屏画面本身
-       （里面的 ENTER ↵，或者画面任意处）就进入；不显示任何多余元素。 */
+    /* r318j：不加任何按钮。但也不能打断开屏自己的流程——
+       开屏里要点输入框写名字、点 connect 才播红线；之前的捕获阶段拦截
+       把这些点击全吃掉，表现就是“开屏不完整”。这里只做两件事：
+       1) 输入框 / connect / 字段区 的点击一律放过；
+       2) 等开屏播到“已说完(said) / 已连接(mark|ready) / 进入中(entering)”
+          之后，点画面其它地方才算“进入”。 */
     function armSkip(){
-      if(armed||done) return; armed=1;
+      if(armed) return; armed=1;
       try{
         var d=f.contentDocument;
-        if(d && !d.__e11GoBound){
-          d.__e11GoBound=1;
-          d.addEventListener('click',function(ev){
-            if(done) return;
-            try{ ev.preventDefault(); ev.stopPropagation(); }catch(x){}
-            try{ clearInterval(timer) }catch(x){}
-            finish();
-          },true);
-        }
-      }catch(e){}
-      try{
-        ov.addEventListener('click',function(ev){
+        if(!d || d.__e11GoBound) return;
+        d.__e11GoBound=1;
+        d.addEventListener('click',function(ev){
           if(done) return;
+          var b=d.body||d.documentElement;
+          var t=ev.target;
+          /* 输入区永远不拦：写名字、点 connect 是开屏的一部分 */
+          if(t && (t.tagName==='INPUT'||t.tagName==='TEXTAREA')) return;
+          if(t && t.closest && t.closest('.go,.field,.st-ft,.linking')) return;
+          var cls=(b&&b.className)||'';
+          var ok = /\b(said|mark|ready|entering|gone)\b/.test(cls) || !!window.__e11ForceOk;
+          if(!ok) return;   /* 动画还在放，点了也不进 */
+          try{ ev.preventDefault(); ev.stopPropagation(); }catch(x){}
           try{ clearInterval(timer) }catch(x){}
           finish();
         },true);
@@ -148,14 +152,16 @@
       try{
         var d=f.contentDocument, b=d&&d.body;
         if(b){
-          if(stage<1&&b.classList.contains('entering')){ stage=1; setTimeout(armSkip,1400); }
+          if(b.classList.contains('gone')){ clearInterval(timer); setTimeout(finish,320); return; }
+          if(b.classList.contains('entering')){ stage=1; armSkip(); }
+          else if(b.classList.contains('said')||b.classList.contains('ready')||b.classList.contains('mark')){ stage=1; armSkip(); }
         }
       }catch(e){}
-      /* 12 秒兜底：只是把「点画面可进入」打开，绝不自己进场 */
-      if(stage<1&&Date.now()-t0>12000){ stage=1; clearInterval(timer); armSkip(); }
+      /* 18 秒兜底：只在开屏卡死（没 body / 一直没说话）时放行点击，绝不自己进场 */
+      if(Date.now()-t0>18000){ window.__e11ForceOk=1; armSkip(); }
     },350);
-    /* 最晚 6 秒放开「点画面进入」（iframe 里没抛 entering 也不会把人锁死在开屏） */
-    setTimeout(function(){ if(stage<1){ stage=1; try{clearInterval(timer)}catch(e){} } armSkip(); },6000);
+    /* 4 秒后开始接受点击（不强制进入），满足“必须点才进、且开屏要完整” */
+    setTimeout(function(){ armSkip(); },4000);
   }
 
   function __killIntroOv(){
