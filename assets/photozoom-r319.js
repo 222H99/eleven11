@@ -170,5 +170,21 @@
     });
   }, true);
 
+
+  /* 空照片框：点了先提示怎么放大，不拦选图 */
+  window.addEventListener("click", function (e) {
+    try {
+      var t = e.target && e.target.closest ? e.target.closest("#me-photos") : null;
+      if (!t) return;
+      var has = false;
+      try { has = !!(state.me && state.me.photos && String(state.me.photos[0] || "").length > 40) } catch (err) {}
+      if (has) return;
+      if (window.__e11EmptyPhotoTip) return;
+      window.__e11EmptyPhotoTip = 1;
+      try { toast("先选一张照片，放上以后点一下就能放大看") } catch (err) {}
+      setTimeout(function () { window.__e11EmptyPhotoTip = 0 }, 2600);
+    } catch (err) {}
+  }, true);
+
   window.__e11PhotoZoomOpen = function (s) { if (s) open(s) };
 })();
