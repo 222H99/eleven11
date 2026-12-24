@@ -160,7 +160,15 @@
       if (document.getElementById("me-page-3") && document.getElementById("me-page-3").classList.contains("h3-editing")) return;
     } catch (err) {}
     var raw = srcOf();
-    if (!raw) return;
+    if (!raw) {
+      /* 空框点了要有反馈，否则用户体感就是"照片框不能放大" */
+      if (!window.__e11EmptyTip2) {
+        window.__e11EmptyTip2 = 1;
+        try { toast("先点框里的 + 选一张照片，放上以后点一下就能放大") } catch (err) {}
+        setTimeout(function () { window.__e11EmptyTip2 = 0 }, 2600);
+      }
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
     e.stopImmediatePropagation();
