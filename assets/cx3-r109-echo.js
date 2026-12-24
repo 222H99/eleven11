@@ -68,10 +68,11 @@
     if(!layer){
       layer=document.createElement('div');
       layer.id='tp-echo-layer';
-      layer.style.cssText='position:fixed;left:0;right:0;top:0;bottom:0;z-index:60;display:none;overflow:hidden';
+      layer.style.cssText='position:fixed;left:0;right:0;top:0;bottom:0;z-index:2147482000;display:none;overflow:hidden';
       document.body.appendChild(layer);
     }
     try{ if(view.classList.contains('open'))layer.style.display='block'; }catch(e){}
+    try{ if(view.classList.contains('open'))document.body.classList.add('e11-echo-on') }catch(e){}
     var ldNow=document.getElementById('tp-echo-load');
     if(ldNow&&view.classList.contains('open')&&layer.dataset.seed===seed&&document.getElementById('tp-echo-frame')){
       showLoad(900);
@@ -131,6 +132,8 @@
         setTimeout(function(){ if(document.getElementById('tp-echo-frame')) hideLoad(); },760);
       }
       if(layer)layer.style.display=on?'block':'none';
+      /* r345：回响是全屏界面，通话小浮窗/悬浮球会压在它上面，看起来像界面缺了一块 */
+      try{document.body.classList.toggle('e11-echo-on',on)}catch(e){}
     }
   }
   window.__echoAuthed=function(){try{localStorage.setItem('e11.echo.authed','1');}catch(e){}};

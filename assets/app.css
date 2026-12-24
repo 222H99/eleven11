@@ -3572,3 +3572,5 @@ body:not(.chat-theme-wechat):not(.chat-theme-ig):not(.chat-theme-ios6c):not(.cha
   stroke: #0B0B0D !important;
 }
 
+
+body.e11-echo-on .call-mini,body.e11-echo-on #call-mini,body.e11-echo-on .e11-fab,body.e11-echo-on #e11-fab{display:none!important}
