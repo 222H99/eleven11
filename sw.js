@@ -4,7 +4,7 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r326";
+const E11_BUILD = "2026-12-24v384r327";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
@@ -27,16 +27,12 @@ self.addEventListener("activate", (e) => {
       await Promise.all(stale.map((k) => caches.delete(k).catch(() => null)));
     } catch (_) {}
     try { await self.clients.claim(); } catch (_) {}
-    /* r324：接管后把还停在旧页面的窗口重新导航一次。
-       旧版页面的功能里没有"收到新版就重载"，只能由新 SW 主动踢一下，
-       否则用户得手动刷两次才看得到更新。延迟 2.5s，避开刚打开的那一下。 */
+    /* r327：不再由 SW 自己 navigate。之前每次 SW 重新激活都会把页面踢一次，
+       表现就是"时不时重载一下但版本根本没变"。现在只把构建号通报给页面，
+       由页面确认远端确实有新版本后再重载。 */
     try {
       const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const c of ws) {
-        try {
-          if (c.url && c.url.indexOf("/eleven") > -1) setTimeout(() => { try { c.navigate(c.url) } catch (_) {} }, 2500);
-        } catch (_) {}
-      }
+      for (const c of ws) { try { c.postMessage({ type: "e11-newer", build: E11_BUILD }) } catch (_) {} }
     } catch (_) {}
   })());
 });

@@ -47,13 +47,27 @@
     if (busy() || document.hidden) { setTimeout(function () { whenIdle(fn, n + 1) }, 1000); return }
     fn();
   }
+  var K_COUNT = "e11.autoupd.count";
+  function countUp() {
+    try {
+      var n = Number(sessionStorage.getItem(K_COUNT) || 0) + 1;
+      sessionStorage.setItem(K_COUNT, String(n));
+      return n;
+    } catch (e) { return 1 }
+  }
   function reloadFor(build) {
     build = String(build || "sw");
     if (tried(build)) return;
     var last = 0;
     try { last = Number(sessionStorage.getItem(K_LAST) || 0) } catch (e) {}
-    if (Date.now() - last < 20000) return;
+    /* r327：60 秒内不重复，且同一个会话里最多自动重载 2 次 ——
+       之前只拦 20 秒，SW 一重新激活就被踢一次，看着就是"时不时重载"。 */
+    if (Date.now() - last < 60000) return;
+    var cnt = 0;
+    try { cnt = Number(sessionStorage.getItem(K_COUNT) || 0) } catch (e) {}
+    if (cnt >= 2) return;
     markTried(build);
+    countUp();
     try { sessionStorage.setItem(K_LAST, String(Date.now())) } catch (e) {}
     try { window.__commitSettingsActive && window.__commitSettingsActive() } catch (e) {}
     try { window.__e11PersistNow && window.__e11PersistNow() } catch (e) {}
@@ -61,6 +75,24 @@
     try { save && save() } catch (e) {}
     try { window.__emergencySnapshot && window.__emergencySnapshot() } catch (e) {}
     setTimeout(function () { location.reload() }, 260);
+  }
+  /* r327：重载前先问一句远端到底有没有新版，没有就什么都不做。
+     这样"重载了但版本没变"的情况不会再出现。 */
+  function confirmThenReload(hint) {
+    var cur = curBuild();
+    var done = false;
+    function go(ver) {
+      if (done) return; done = 1;
+      if (!ver || ver === cur) return;
+      reloadFor(ver);
+    }
+    try {
+      fetch("./ver.json?t=" + Date.now().toString(36), { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null })
+        .then(function (j) { go(j && j.build) })
+        .catch(function () {});
+    } catch (e) {}
+    setTimeout(function () { go("") }, 4000);
   }
 
   /* 0) 不再另注册带 ?v= 的 SW：同一 scope 上两个不同脚本 URL 会让
@@ -76,14 +108,14 @@
     if (cur && ver === cur) return;
     window.__pendingBuild = ver;
     var fast = Date.now() - bootAt < 10000;
-    setTimeout(function () { whenIdle(function () { reloadFor(ver) }) }, fast ? 500 : 1500);
+    setTimeout(function () { whenIdle(function () { confirmThenReload(ver) }) }, fast ? 500 : 1500);
   });
 
   /* 2) 新 SW 接管（skipWaiting + claim 之后）→ 重载拿新壳；首次安装不重载 */
   var hadCtrl = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", function () {
     if (!hadCtrl) { hadCtrl = true; return }
-    whenIdle(function () { reloadFor("sw-" + curBuild()) });
+    whenIdle(function () { confirmThenReload("sw") });
   });
 
   /* 3) 主动检查 + 周期检查 */
@@ -98,7 +130,7 @@
       if (!w) return;
       w.addEventListener("statechange", function () {
         if (w.state === "installed" && navigator.serviceWorker.controller) {
-          whenIdle(function () { reloadFor("sw-" + curBuild()) });
+          whenIdle(function () { confirmThenReload("sw") });
         }
       });
     });
