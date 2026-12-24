@@ -63,6 +63,16 @@
     setTimeout(function () { location.reload() }, 260);
   }
 
+  /* 0) 带版本号注册 SW：GitHub Pages 的 CDN 会把 sw.js 缓存十分钟以上，
+        浏览器拿到的永远是旧 SW，于是"怎么推都不更新"。加上 ?v=<build> 后
+        每次换版都是新脚本 URL，能立刻绕过缓存装上最新 SW。 */
+  try {
+    if (location.protocol === "https:" || location.hostname === "localhost" || location.hostname === "127.0.0.1") {
+      var vq = curBuild() || String(Date.now());
+      navigator.serviceWorker.register("./sw.js?v=" + encodeURIComponent(vq), { scope: "./", updateViaCache: "none" }).catch(function () {});
+    }
+  } catch (e) {}
+
   /* 1) SW 通知：新版本可用 */
   navigator.serviceWorker.addEventListener("message", function (e) {
     var d = e && e.data || {};
