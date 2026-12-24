@@ -18,6 +18,22 @@
   /* r329：构建号两边格式不一样 —— 页面 meta 是 "v384r328"，
      sw.js / ver.json 是 "2026-12-24v384r328"。直接 !== 比较永远不相等，
      于是每次 SW 通报都被当成"有新版本"，这就是"一直重载但版本没变"的真凶。 */
+  /* r333：只比"不相等"是不够的。ver.json 在 CDN 上会滞后，返回比页面更旧的版本，
+     被当成"有新版本" → 页面重载 → 还是同一版 → 再判 → 无限自己重载。
+     必须只认"更高"的版本号。 */
+  function cmp(a, b) {
+    function parts(x) {
+      try { return (norm(x).match(/\d+/g) || []).map(Number) } catch (e) { return [] }
+    }
+    var p = parts(a), q = parts(b);
+    for (var i = 0; i < Math.max(p.length, q.length); i++) {
+      var x = p[i] || 0, y = q[i] || 0;
+      if (x !== y) return x > y ? 1 : -1;
+    }
+    return 0;
+  }
+  function isNewer(v, cur) { return !!v && !!cur && cmp(v, cur) > 0 }
+
   function norm(b) {
     var m = String(b || "").match(/v\d+r\d+[a-z0-9]*/i);
     return m ? m[0].toLowerCase() : String(b || "").toLowerCase();
@@ -87,6 +103,12 @@
     try { cnt = Number(sessionStorage.getItem(K_COUNT) || 0) } catch (e) {}
     if (!force && cnt >= 2) return;
     markTried(build);
+    try {
+      var k = "e11.jump." + norm(build);
+      var prev = Number(localStorage.getItem(k) || 0);
+      if (!force && prev && Date.now() - prev < 600000) return;   /* 同一版本 10 分钟内不再跳 */
+      localStorage.setItem(k, String(Date.now()));
+    } catch (e) {}
     countUp();
     try { sessionStorage.setItem(K_LAST, String(Date.now())) } catch (e) {}
     try { window.__commitSettingsActive && window.__commitSettingsActive() } catch (e) {}
@@ -103,7 +125,7 @@
     var done = false;
     function go(ver) {
       if (done) return; done = 1;
-      if (!ver || norm(ver) === norm(cur)) return;
+      if (!isNewer(ver, cur)) return;
       /* r328：只在"刚打开的前 8 秒"自动重载（这时一般还没开始用，不会打断）；
          其余情况只提示，绝不再自动刷新 —— 用户已经被反复重载搞烦了。 */
       if (Date.now() - bootAt < 8000 || hint === "visible") reloadFor(ver);
@@ -180,10 +202,9 @@
         .then(function (r) { return r.ok ? r.json() : null })
         .then(function (j) {
           var v = j && j.build;
-          if (!v || norm(v) === norm(cur)) return;
+          if (!isNewer(v, cur)) return;
           window.__pendingBuild = v;
-          if (Date.now() - bootAt < 8000) reloadFor(v);
-          else showUpdateBar(v);
+          showUpdateBar(v);   /* r335：轮询只提示，永不自己跳转 */
         })
         .catch(function () {});
     }
@@ -201,7 +222,7 @@
     var ver = String(d.build || d.ver || "");
     if (!ver) return;
     var cur = curBuild();
-    if (cur && norm(ver) === norm(cur)) return;
+    if (cur && !isNewer(ver, cur)) return;
     window.__pendingBuild = ver;
     var fast = Date.now() - bootAt < 10000;
     setTimeout(function () { whenIdle(function () { confirmThenReload(ver) }) }, fast ? 500 : 1500);
@@ -241,7 +262,7 @@
       var p = window.__pendingBuild;
       if (!p) return;
       var cur = curBuild();
-      if (cur && norm(p) === norm(cur)) return;
+      if (cur && !isNewer(p, cur)) return;
       confirmThenReload("visible");
     });
   });

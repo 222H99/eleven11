@@ -4,7 +4,7 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r332";
+const E11_BUILD = "2026-12-24v384r335";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
@@ -32,7 +32,7 @@ self.addEventListener("activate", (e) => {
        由页面确认远端确实有新版本后再重载。 */
     try {
       const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-      for (const c of ws) { try { c.postMessage({ type: "e11-newer", build: E11_BUILD }) } catch (_) {} }
+      for (const c of ws) { try { c.postMessage({ type: "e11-newer", build: shortBuild(E11_BUILD) }) } catch (_) {} }
     } catch (_) {}
   })());
 });
@@ -102,10 +102,13 @@ async function checkUpdate() {
   } catch (_) {}
 }
 
+function shortBuild(b) { return String(b || "").replace(/^[0-9][0-9\-]*/, ""); }
+
 async function notifyClients(build) {
   try {
     const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    for (const w of ws) { try { w.postMessage({ type: "e11-newer", build }); } catch (_) {} }
+    const sb = shortBuild(build);
+    for (const w of ws) { try { w.postMessage({ type: "e11-newer", build: sb }); } catch (_) {} }
   } catch (_) {}
 }
 
@@ -126,7 +129,7 @@ self.addEventListener("message", (e) => {
       } catch (_) {}
       try {
         const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-        for (const w of ws) { try { w.postMessage({ type: "e11-shell-ready", build: E11_BUILD }) } catch (_) {} }
+        for (const w of ws) { try { w.postMessage({ type: "e11-shell-ready", build: shortBuild(E11_BUILD) }) } catch (_) {} }
       } catch (_) {}
     })();
     try { e.waitUntil(job); } catch (_) { job.catch(() => {}); }
