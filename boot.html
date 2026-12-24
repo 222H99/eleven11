@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Eleven×11</title>
+<style>
+html,body{margin:0;height:100%;background:#f5f7fb;color:#1b1d21;
+font:500 15px/1.6 -apple-system,BlinkMacSystemFont,"SF Pro SC","PingFang SC",sans-serif;
+display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent}
+.box{text-align:center}
+.t{font-size:13px;letter-spacing:.08em;color:#9aa0aa;margin-top:14px}
+.dot{width:34px;height:34px;margin:0 auto;border-radius:50%;
+border:2px solid #dfe3ea;border-top-color:#1b1d21;animation:sp .9s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+a{color:#1b1d21}
+</style></head>
+<body>
+<div class="box"><div class="dot"></div><div class="t">正在进入</div>
+<div class="t" style="margin-top:26px"><a id="go" href="./app/">如果没有自动跳转，点这里</a></div></div>
+<script>
+(function(){
+  var target = "./app/" + (location.search || "") + (location.hash || "");
+  try {
+    if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+      navigator.serviceWorker.getRegistrations().then(function (rs) {
+        rs.forEach(function (r) { try { r.unregister() } catch (e) {} });
+      }).catch(function(){});
+    }
+  } catch (e) {}
+  try {
+    if (window.caches && caches.keys) {
+      caches.keys().then(function (ks) {
+        ks.forEach(function (k) {
+          if (k.indexOf("e11-shell-") === 0 || k.indexOf("eleven11-runtime-") === 0) {
+            try { caches.delete(k) } catch (e) {}
+          }
+        });
+      }).catch(function(){});
+    }
+  } catch (e) {}
+  document.getElementById("go").href = target;
+  setTimeout(function(){ location.replace(target) }, 120);
+})();
+</script>
+</body></html>
