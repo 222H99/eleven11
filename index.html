@@ -27,7 +27,11 @@ a{color:#1b1d21}
   try {
     if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
       jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
-        return Promise.all(rs.map(function (r) { return r.unregister().catch(function(){}) }));
+        return Promise.all(rs.map(function (r) {
+          /* 只注销根路径那套 SW，别把 /app/ 自己的 SW 也干掉 */
+          if (r.scope && r.scope.indexOf("/eleven11/app/") >= 0) return null;
+          return r.unregister().catch(function(){});
+        }));
       }).catch(function(){}));
     }
   } catch (e) {}
