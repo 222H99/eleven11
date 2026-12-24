@@ -8,11 +8,31 @@
   function editing(){var e=p3();return !!(e&&e.classList.contains('h3-editing'))}
   function store(){try{return JSON.parse(localStorage.getItem(KEY)||'{}')}catch(e){return{}}}
   function save(o){try{localStorage.setItem(KEY,JSON.stringify(o))}catch(e){}}
+  /* r321：组件所属的那一页（me-pager 横向分页，每页宽 = 视口宽）。
+     以前用 window.innerWidth 当右界，第 2/3 页的元素天然在视口右边，
+     于是"超出就往左推"会把它们整块推到上一页去（图标跑到第一页就是这么来的）。*/
+  function pageBox(t){
+    var p=null;
+    try{ p=t.closest?t.closest('.me-page'):null }catch(e){}
+    if(!p) p=t&&t.parentElement;
+    var r=null;
+    try{ r=p?p.getBoundingClientRect():null }catch(e){}
+    if(!r||!r.width) return {left:0,right:window.innerWidth||393};
+    return {left:r.left,right:r.right};
+  }
+  function outOfPage(t){
+    try{
+      var pb=pageBox(t), r=t.getBoundingClientRect();
+      if(!r.width) return false;
+      var cx=r.left+r.width/2;
+      return cx<pb.left-4||cx>pb.right+4;
+    }catch(e){return false}
+  }
   function fit(t){
     if(!t) return;
     /* r263: 不再把 translate 清零再重算（那会让摆好位置的组件"跳回/跑下去"），
-       只在真的超出屏幕右侧时，基于当前偏移往左推 */
-    var lim=(window.innerWidth||393)-10;
+       只在真的超出本页右边界时，基于当前偏移往左推 */
+    var lim=pageBox(t).right-10;
     var r=t.getBoundingClientRect();
     if(r.right>lim){
       var cur=t.style.translate||"", m=/^(-?[\d.]+)px\s+(-?[\d.]+)px$/.exec(cur);
@@ -22,6 +42,8 @@
   }
   function apply(t,w){
     if(!t) return;
+    /* r321：如果它已经被推到别的页去了，先把偏移清掉，回到本页原位 */
+    try{ if(outOfPage(t)) t.style.translate='' }catch(e){}
     w=Math.round(Math.max(MIN,Math.min(MAX,w||0)));
     t.classList.add('h3-widget','h3-sized','w-card');
     t.style.setProperty('--h3-w',w+'px');
@@ -113,6 +135,22 @@
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
   setTimeout(boot,1200); setTimeout(boot,2600);
+
+  /* r321：进站巡检，把"跑到别人页上"的组件放回本页 */
+  function sweepPages(){
+    try{
+      ['me-page-1','me-page-3'].forEach(function(pid){
+        var pg=document.getElementById(pid); if(!pg) return;
+        var kids=pg.querySelectorAll('.h3-widget,#me-photos,.me-showcase,.me-widget');
+        [].slice.call(kids).forEach(function(t){
+          if(!t||!t.getBoundingClientRect().width) return;
+          if(outOfPage(t)){ t.style.translate='' }
+        });
+      });
+    }catch(e){}
+  }
+  window.__e11SweepPages=sweepPages;
+  [900,2000,4200].forEach(function(d){ setTimeout(sweepPages,d) });
   window.addEventListener('resize',function(){ var st=store(); Object.keys(st).forEach(function(id){ var t=$(id); if(t) fit(t) }) });
 
   /* 点已有照片：全屏查看（可换图） */
