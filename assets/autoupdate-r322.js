@@ -15,16 +15,25 @@
   var K_LAST = "e11.autoupd.last";
   var K_TRIED = "e11.autoupd.tried";
 
+  /* r329：构建号两边格式不一样 —— 页面 meta 是 "v384r328"，
+     sw.js / ver.json 是 "2026-12-24v384r328"。直接 !== 比较永远不相等，
+     于是每次 SW 通报都被当成"有新版本"，这就是"一直重载但版本没变"的真凶。 */
+  function norm(b) {
+    var m = String(b || "").match(/v\d+r\d+[a-z0-9]*/i);
+    return m ? m[0].toLowerCase() : String(b || "").toLowerCase();
+  }
   function curBuild() {
     try { return (document.querySelector('meta[name="app-build"]') || {}).content || "" } catch (e) { return "" }
   }
   function tried(b) {
+    b = norm(b);
     try {
       var a = JSON.parse(sessionStorage.getItem(K_TRIED) || "[]");
       return a.indexOf(b) > -1;
     } catch (e) { return false }
   }
   function markTried(b) {
+    b = norm(b);
     try {
       var a = JSON.parse(sessionStorage.getItem(K_TRIED) || "[]");
       if (a.indexOf(b) < 0) a.push(b);
@@ -55,17 +64,17 @@
       return n;
     } catch (e) { return 1 }
   }
-  function reloadFor(build) {
+  function reloadFor(build, force) {
     build = String(build || "sw");
-    if (tried(build)) return;
+    if (!force && tried(build)) return;
     var last = 0;
     try { last = Number(sessionStorage.getItem(K_LAST) || 0) } catch (e) {}
     /* r327：60 秒内不重复，且同一个会话里最多自动重载 2 次 ——
        之前只拦 20 秒，SW 一重新激活就被踢一次，看着就是"时不时重载"。 */
-    if (Date.now() - last < 60000) return;
+    if (!force && Date.now() - last < 60000) return;
     var cnt = 0;
     try { cnt = Number(sessionStorage.getItem(K_COUNT) || 0) } catch (e) {}
-    if (cnt >= 2) return;
+    if (!force && cnt >= 2) return;
     markTried(build);
     countUp();
     try { sessionStorage.setItem(K_LAST, String(Date.now())) } catch (e) {}
@@ -83,8 +92,11 @@
     var done = false;
     function go(ver) {
       if (done) return; done = 1;
-      if (!ver || ver === cur) return;
-      reloadFor(ver);
+      if (!ver || norm(ver) === norm(cur)) return;
+      /* r328：只在"刚打开的前 8 秒"自动重载（这时一般还没开始用，不会打断）；
+         其余情况只提示，绝不再自动刷新 —— 用户已经被反复重载搞烦了。 */
+      if (Date.now() - bootAt < 8000) reloadFor(ver);
+      else showUpdateBar(ver);
     }
     try {
       fetch("./ver.json?t=" + Date.now().toString(36), { cache: "no-store" })
@@ -93,6 +105,34 @@
         .catch(function () {});
     } catch (e) {}
     setTimeout(function () { go("") }, 4000);
+  }
+
+
+  /* r328：不自动刷新，改成一条可点的提示，用户自己决定什么时候更新 */
+  function showUpdateBar(build) {
+    try {
+      if (document.getElementById("e11-upd-bar")) return;
+      var d = document.createElement("div");
+      d.id = "e11-upd-bar";
+      d.style.cssText = "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom));z-index:2147483200;display:flex;align-items:center;gap:10px;padding:9px 14px;border-radius:999px;background:rgba(28,28,32,.92);color:#f2f2f4;font:500 12px/1 -apple-system,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.28);backdrop-filter:blur(14px);";
+      var t = document.createElement("span");
+      t.textContent = "有新版本可用";
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "立即更新";
+      b.style.cssText = "border:none;border-radius:999px;padding:6px 11px;background:#fff;color:#111;font:600 12px/1 -apple-system,sans-serif;";
+      b.onclick = function () {
+        try { sessionStorage.removeItem("e11.autoupd.count"); sessionStorage.removeItem("e11.autoupd.last"); } catch (e) {}
+        reloadFor(build || "manual", true);
+      };
+      var x = document.createElement("button");
+      x.type = "button"; x.textContent = "✕";
+      x.style.cssText = "border:none;background:transparent;color:#8a8a92;font-size:13px;padding:2px 4px;";
+      x.onclick = function () { try { d.remove() } catch (e) {} };
+      d.appendChild(t); d.appendChild(b); d.appendChild(x);
+      document.documentElement.appendChild(d);
+      setTimeout(function () { try { d.remove() } catch (e) {} }, 20000);
+    } catch (e) {}
   }
 
   /* 0) 不再另注册带 ?v= 的 SW：同一 scope 上两个不同脚本 URL 会让
@@ -105,7 +145,7 @@
     var ver = String(d.build || d.ver || "");
     if (!ver) return;
     var cur = curBuild();
-    if (cur && ver === cur) return;
+    if (cur && norm(ver) === norm(cur)) return;
     window.__pendingBuild = ver;
     var fast = Date.now() - bootAt < 10000;
     setTimeout(function () { whenIdle(function () { confirmThenReload(ver) }) }, fast ? 500 : 1500);
