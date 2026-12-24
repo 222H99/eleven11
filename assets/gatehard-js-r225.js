@@ -25,6 +25,8 @@
       }
     }
     if(st==='home'||st==='intro'){
+      /* r344：用户主动点「作者声明」时放行，不再每 250ms 强关 */
+      if(window.__e11AboutForce) return;
       var a=document.getElementById('about-screen');
       if(a&&(a.classList.contains('show')||getComputedStyle(a).display!=='none')) hideAboutHard();
     }
