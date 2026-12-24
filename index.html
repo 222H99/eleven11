@@ -20,26 +20,31 @@ a{color:#1b1d21}
 <script>
 (function(){
   var target = "./app/" + (location.search || "") + (location.hash || "");
+  var done = false;
+  function jump(){ if(done) return; done = true; location.replace(target); }
+  document.getElementById("go").href = target;
+  var jobs = [];
   try {
     if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-      navigator.serviceWorker.getRegistrations().then(function (rs) {
-        rs.forEach(function (r) { try { r.unregister() } catch (e) {} });
-      }).catch(function(){});
+      jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
+        return Promise.all(rs.map(function (r) { return r.unregister().catch(function(){}) }));
+      }).catch(function(){}));
     }
   } catch (e) {}
   try {
     if (window.caches && caches.keys) {
-      caches.keys().then(function (ks) {
-        ks.forEach(function (k) {
-          if (k.indexOf("e11-shell-") === 0 || k.indexOf("eleven11-runtime-") === 0) {
-            try { caches.delete(k) } catch (e) {}
-          }
-        });
-      }).catch(function(){});
+      jobs.push(caches.keys().then(function (ks) {
+        return Promise.all(ks.map(function (k) {
+          if (k.indexOf("e11-shell-") === 0 || k.indexOf("eleven11-runtime-") === 0)
+            return caches.delete(k).catch(function(){});
+          return null;
+        }));
+      }).catch(function(){}));
     }
   } catch (e) {}
-  document.getElementById("go").href = target;
-  setTimeout(function(){ location.replace(target) }, 120);
+  /* 先等旧 SW 注销、旧缓存清完再跳，最多等 700ms */
+  Promise.all(jobs).then(jump).catch(jump);
+  setTimeout(jump, 700);
 })();
 </script>
 </body></html>
