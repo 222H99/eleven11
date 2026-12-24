@@ -77,7 +77,10 @@
       /* 先按指纹回到原分组 */
       var mk = fp(c);
       if (mem[mk] && byId[mem[mk]]) { c.groupId = mem[mk]; changed = true; return; }
-      var target = active[k] && byId[active[k]] ? byId[active[k]] : ((perKind[k] || [])[0] || "");
+      /* r318m：以前这里兜底到 perKind[k][0]，也就是「第一个分组」——
+         用户看到的就是「字卡自己跑回默认分组」。现在只回填到当前选中的分组，
+         否则宁可留空（显示未分组，用户可自己拖回去），绝不擅自塞进默认组。 */
+      var target = active[k] && byId[active[k]] ? byId[active[k]] : "";
       if (target) { c.groupId = target; changed = true; }
     });
     if (memDirty) saveMem(mem);

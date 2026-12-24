@@ -46,8 +46,12 @@
       function flush(){
         timer=null;
         var ks=Object.keys(pend);
-        for(var i=0;i<ks.length;i++){ var k=ks[i]; try{ orig.call(localStorage,k,pend[k]) }catch(e){} }
-        pend={};
+        for(var i=0;i<ks.length;i++){
+          var k=ks[i];
+          /* r318m：写成功才清 pending、才记 lastVal。以前写失败也把 pend 清空，
+             值就永远没落盘（表现：聊天/动态/信件/留言丢数据）。 */
+          try{ orig.call(localStorage,k,pend[k]); lastVal[k]=pend[k]; delete pend[k]; }catch(e){}
+        }
       }
       var origGet=P.getItem;
       P.getItem=function(k){ try{ if(Object.prototype.hasOwnProperty.call(pend,k)) return pend[k]; }catch(e){} return origGet.call(this,k) };
@@ -55,14 +59,19 @@
         try{
           var nv=slimBig(k,String(v));
           if(nv==="") return;                          /* 纯图片值：交给 IndexedDB，不占文字存储 */
-          if(lastVal[k]===nv) return;                 /* 同值不写 */
-          lastVal[k]=nv;
-          if(nv.length>MAXBIG){                        /* 大对象：合并到一次写 */
+          if(lastVal[k]===nv && !Object.prototype.hasOwnProperty.call(pend,k)) return; /* 同值不写 */
+          if(nv.length>MAXBIG){                        /* 大对象：延迟合并写，成功后才算写过 */
             pend[k]=nv;
             if(!timer) timer=setTimeout(flush,320);
             return;
           }
-          return orig.call(this,k,nv);
+          try{ orig.call(this,k,nv); lastVal[k]=nv; }
+          catch(e){
+            /* r318m：容量满时先冲掉 pending 再重试；仍失败就不记 lastVal，
+               下一次写入会重新尝试，不再“永久跳过”。 */
+            try{ flush() }catch(_f){}
+            try{ orig.call(this,k,nv); lastVal[k]=nv; }catch(_e){}
+          }
         }catch(e){ try{ return orig.call(this,k,v) }catch(_e){} }
       };
       P.__e11Throttled=1;
