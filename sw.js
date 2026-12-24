@@ -4,7 +4,7 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r329";
+const E11_BUILD = "2026-12-24v384r332";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
@@ -114,6 +114,24 @@ async function notifyClients(build) {
    以前没这个监听，页面发 query-build 石沉大海，所以常驻页面永远发现不了新版。 */
 self.addEventListener("message", (e) => {
   const d = (e && e.data) || {};
+  /* r330：页面（旧壳里的更新逻辑）一直会发 e11-refresh-shell，但以前 SW 根本
+     不认这个消息 —— 发了等于没发，所以"切到后台再回来"永远不生效。 */
+  if (d.type === "e11-refresh-shell") {
+    const job = (async () => {
+      try {
+        const c = await caches.open(E11_CACHE);
+        await c.delete(E11_INDEX, { ignoreSearch: true });
+        const r = await fetch(E11_INDEX + "?t=" + Date.now().toString(36), { cache: "no-store" });
+        if (r && r.ok) { try { await c.put(E11_INDEX, r.clone()); } catch (_) {} }
+      } catch (_) {}
+      try {
+        const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+        for (const w of ws) { try { w.postMessage({ type: "e11-shell-ready", build: E11_BUILD }) } catch (_) {} }
+      } catch (_) {}
+    })();
+    try { e.waitUntil(job); } catch (_) { job.catch(() => {}); }
+    return;
+  }
   if (d.type !== "query-build" && d.type !== "e11-check") return;
   const job = checkUpdate();
   try { e.waitUntil(job); } catch (_) { job.catch(() => {}); }

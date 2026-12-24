@@ -64,6 +64,17 @@
       return n;
     } catch (e) { return 1 }
   }
+  /* r330：普通 location.reload() 会被 SW/HTTP 缓存原样吐出旧 HTML —— 这就是
+     "提示了新版、切后台回来还是旧的"。加随机 query 强制走网络。 */
+  function hardGo() {
+    try {
+      var base = location.pathname.replace(/index\.html$/i, "");
+      if (!/\/$/.test(base)) base += "/";
+      location.replace(base + "?_u=" + Date.now().toString(36));
+    } catch (e) { try { location.reload() } catch (_) {} }
+  }
+  window.__e11HardUpdate = hardGo;
+
   function reloadFor(build, force) {
     build = String(build || "sw");
     if (!force && tried(build)) return;
@@ -83,7 +94,7 @@
     try { window.__flushSave && window.__flushSave(!0) } catch (e) {}
     try { save && save() } catch (e) {}
     try { window.__emergencySnapshot && window.__emergencySnapshot() } catch (e) {}
-    setTimeout(function () { location.reload() }, 260);
+    setTimeout(hardGo, 260);
   }
   /* r327：重载前先问一句远端到底有没有新版，没有就什么都不做。
      这样"重载了但版本没变"的情况不会再出现。 */
@@ -95,7 +106,7 @@
       if (!ver || norm(ver) === norm(cur)) return;
       /* r328：只在"刚打开的前 8 秒"自动重载（这时一般还没开始用，不会打断）；
          其余情况只提示，绝不再自动刷新 —— 用户已经被反复重载搞烦了。 */
-      if (Date.now() - bootAt < 8000) reloadFor(ver);
+      if (Date.now() - bootAt < 8000 || hint === "visible") reloadFor(ver);
       else showUpdateBar(ver);
     }
     try {
@@ -134,6 +145,51 @@
       setTimeout(function () { try { d.remove() } catch (e) {} }, 20000);
     } catch (e) {}
   }
+
+  /* r331：把页面里那条"发现新版本 X，切到后台再回来自动更新"改成可点。
+     那段文案在压缩过的核心文件里，改源码风险大，就地接管更稳。 */
+  function watchUpdToast() {
+    var t = document.getElementById("toast");
+    if (!t) { setTimeout(watchUpdToast, 1500); return; }
+    function fix() {
+      var s = (t.textContent || "");
+      if (s.indexOf("发现新版本") < 0 || t.__e11UpdBind) return;
+      t.__e11UpdBind = 1;
+      t.textContent = "发现新版本 · 点这里立即更新";
+      t.style.pointerEvents = "auto";
+      t.style.cursor = "pointer";
+      t.__e11UpdBind = 2;
+      t.onclick = function () {
+        try { sessionStorage.removeItem(K_TRIED) } catch (e) {}
+        hardGo();
+      };
+    }
+    try { new MutationObserver(fix).observe(t, { childList: true, characterData: true, subtree: true }) } catch (e) {}
+    setInterval(fix, 2000);
+  }
+  watchUpdToast();
+
+  /* r331：不依赖 SW 通报，自己每 90 秒问一次远端（页面可见时才问）。
+     页面上有新版就弹自己的可点提示条 —— 这条链全在可控代码里。 */
+  (function poll() {
+    function tick() {
+      if (document.hidden) return;
+      var cur = curBuild();
+      if (!cur) return;
+      fetch("./ver.json?t=" + Date.now().toString(36), { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null })
+        .then(function (j) {
+          var v = j && j.build;
+          if (!v || norm(v) === norm(cur)) return;
+          window.__pendingBuild = v;
+          if (Date.now() - bootAt < 8000) reloadFor(v);
+          else showUpdateBar(v);
+        })
+        .catch(function () {});
+    }
+    setTimeout(tick, 6000);            /* 进站 6 秒先问一次 */
+    setInterval(tick, 90000);          /* 之后每 90 秒问一次 */
+  })();
 
   /* 0) 不再另注册带 ?v= 的 SW：同一 scope 上两个不同脚本 URL 会让
         registration.update() 一直报 "Failed to update a ServiceWorker"，
@@ -176,8 +232,17 @@
     });
   }).catch(function () {});
 
+  /* r330：切回前台 = 用户已经离开过这个页面，重载不会打断操作，允许直接更新；
+     后台常驻时仍然只提示，绝不自己刷新。 */
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) return;
     try { navigator.serviceWorker.getRegistration().then(function (r) { r && r.update() }) } catch (e) {}
+    whenIdle(function () {
+      var p = window.__pendingBuild;
+      if (!p) return;
+      var cur = curBuild();
+      if (cur && norm(p) === norm(cur)) return;
+      confirmThenReload("visible");
+    });
   });
 })();
