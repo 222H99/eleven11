@@ -82,33 +82,12 @@
   }
   /* r330：普通 location.reload() 会被 SW/HTTP 缓存原样吐出旧 HTML —— 这就是
      "提示了新版、切后台回来还是旧的"。加随机 query 强制走网络。 */
-  /* r348：跳之前先把 Service Worker 注销、把 e11 的缓存删掉。
-     否则老 SW 会拿缓存里的旧 index.html 再顶回来 —— 那就是「跳了还是旧版」的真因。 */
   function hardGo() {
-    var done = false;
-    function go() {
-      if (done) return; done = 1;
-      try {
-        var base = location.pathname.replace(/index\.html$/i, "");
-        if (!/\/$/.test(base)) base += "/";
-        location.replace(base + "?_u=" + Date.now().toString(36));
-      } catch (e) { try { location.reload() } catch (_) {} }
-    }
     try {
-      var jobs = [];
-      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
-        jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) {
-          return Promise.all(rs.map(function (r) { try { return r.unregister() } catch (e) { return 0 } }));
-        }).catch(function () {}));
-      }
-      if (window.caches && caches.keys) {
-        jobs.push(caches.keys().then(function (ks) {
-          return Promise.all(ks.filter(function (k) { return /e11/i.test(k) }).map(function (k) { return caches.delete(k) }));
-        }).catch(function () {}));
-      }
-      Promise.all(jobs).then(go, go);
-    } catch (e) {}
-    setTimeout(go, 1500);
+      var base = location.pathname.replace(/index\.html$/i, "");
+      if (!/\/$/.test(base)) base += "/";
+      location.replace(base + "?_u=" + Date.now().toString(36));
+    } catch (e) { try { location.reload() } catch (_) {} }
   }
   window.__e11HardUpdate = hardGo;
 
@@ -147,20 +126,9 @@
     function go(ver) {
       if (done) return; done = 1;
       if (!isNewer(ver, cur)) return;
-      /* r348：用户要求「自己更新」——不再只提示。
-         刚进站 8 秒内直接跳；之后若没在打字、没在通话、没在回响里，也自动跳一次；
-         真正在忙时才退回提示条。跳转频率仍受 60s / 会话 2 次 / 同版本 10 分钟三道闸。 */
-      var busy = false;
-      try {
-        var ae = document.activeElement;
-        busy = !!(ae && /INPUT|TEXTAREA/.test(ae.tagName) && ae.type !== "checkbox");
-      } catch (e) {}
-      try { if (document.body.classList.contains("e11-echo-on")) busy = true } catch (e) {}
-      try {
-        var cm = document.querySelector(".call-mini");
-        if (cm && getComputedStyle(cm).display !== "none") busy = true;
-      } catch (e) {}
-      if (Date.now() - bootAt < 8000 || hint === "visible" || !busy) reloadFor(ver);
+      /* r328：只在"刚打开的前 8 秒"自动重载（这时一般还没开始用，不会打断）；
+         其余情况只提示，绝不再自动刷新 —— 用户已经被反复重载搞烦了。 */
+      if (Date.now() - bootAt < 8000 || hint === "visible") reloadFor(ver);
       else showUpdateBar(ver);
     }
     try {
