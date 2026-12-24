@@ -4,7 +4,7 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r323";
+const E11_BUILD = "2026-12-24v384r324";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
@@ -27,6 +27,17 @@ self.addEventListener("activate", (e) => {
       await Promise.all(stale.map((k) => caches.delete(k).catch(() => null)));
     } catch (_) {}
     try { await self.clients.claim(); } catch (_) {}
+    /* r324：接管后把还停在旧页面的窗口重新导航一次。
+       旧版页面的功能里没有"收到新版就重载"，只能由新 SW 主动踢一下，
+       否则用户得手动刷两次才看得到更新。延迟 2.5s，避开刚打开的那一下。 */
+    try {
+      const ws = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const c of ws) {
+        try {
+          if (c.url && c.url.indexOf("/eleven") > -1) setTimeout(() => { try { c.navigate(c.url) } catch (_) {} }, 2500);
+        } catch (_) {}
+      }
+    } catch (_) {}
   })());
 });
 
@@ -120,16 +131,25 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
 
   if (req.mode === "navigate") {
+    /* r324：改网络优先（3.2 秒没回应才用缓存）。
+       之前是"有缓存就直接返回缓存"，结果页面永远停在上一版，
+       推多少版用户都看不到。宁可多等几百毫秒，也要保证打开就是最新。 */
     e.respondWith((async () => {
       const cache = await caches.open(E11_CACHE);
       const cached = await cache.match(E11_INDEX);
       try { e.waitUntil(checkUpdate()); } catch (_) {}
-      if (cached) return cached;             /* 秒开：直接用缓存，绝不阻塞 */
       try {
-        const r = await fetch(req, { cache: "no-store" });
-        if (r && r.ok) { try { await cache.put(E11_INDEX, r.clone()); } catch (_) {} }
-        return r;
-      } catch (_) { return offlineResponse(); }
+        const net = await Promise.race([
+          fetch(req, { cache: "no-store" }),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("e11-timeout")), 3200)),
+        ]);
+        if (net && net.ok) {
+          try { await cache.put(E11_INDEX, net.clone()); } catch (_) {}
+          return net;
+        }
+      } catch (_) {}
+      if (cached) return cached;
+      try { return await fetch(req, { cache: "no-store" }); } catch (_) { return offlineResponse(); }
     })());
     return;
   }
