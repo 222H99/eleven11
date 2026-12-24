@@ -127,6 +127,14 @@
           var ok = /\b(said|mark|ready|entering|gone)\b/.test(cls) || !!window.__e11ForceOk;
           if(!ok) return;   /* 动画还在放，点了也不进 */
           try{ ev.preventDefault(); ev.stopPropagation(); }catch(x){}
+          /* r318k：已经连上时不能直接切走，否则“收线”（红线收束 1.7s）
+             的动画被吞掉。交给开屏自己的 __enter() 播完，gone 之后父层再进。 */
+          if(/\b(mark|ready|entering)\b/.test(cls)){
+            try{
+              var w=d.defaultView;
+              if(w && typeof w.__enter==='function'){ w.__enter(); return; }
+            }catch(x){}
+          }
           try{ clearInterval(timer) }catch(x){}
           finish();
         },true);
