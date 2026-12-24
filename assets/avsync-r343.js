@@ -1,34 +1,30 @@
-/* r343：头像同步补丁
-   背景：头像有十几个节点（资料页右上角 #avatar-me、桌面 #me-av、情侣卡 #cp2-av-me /
-        #cp2-av-partner、通话 #call-avatar …），换头像时只有部分节点会重绘，
-        用户就看到"头像更新不显示"。
-   做法：把 state 里的头像值同步到所有头像节点；只在值真的不同时才写，避免闪烁；
-        视图切换 / 数据变化时才跑，不做定时轮询。 */
+/* r350：头像「各存各的」但都要能显示
+   r343 曾把所有头像节点强制写成 state.me.avatar，导致「字卡头像换不了」——
+   换完写进 profile.cardMeAvatar，转头又被 me.avatar 顶回去。
+   现在按各节点自己的来源取值：桌面→meAvatar，字卡→cardMeAvatar，情侣→cpMeAvatar，
+   聊天/通话→state.avatar；对应字段为空时回退到 state.avatar（新用户不空）。 */
 (function () {
   if (window.__e11AvSync) return;
   window.__e11AvSync = 1;
 
-  var IMG_TARGETS = [
-    ["#me-av", "me"],
-    ["#avatar-me", "me"],
-    ["#cp2-av-me", "me"],
-    ["#cp2-chat-me-av", "me"],
-    ["#cp2-block-av", "me"],
-    ["#cal-diary-av", "me"],
-    ["#call-avatar", "me"],
-    ["#call-mini-avatar", "me"],
-    ["#avatar-partner", "partner"],
-    ["#top-avatar-partner", "partner"],
-    ["#cp2-av-partner", "partner"],
-    ["#cp2-chat-partner-av", "partner"]
+  function P(k) { try { return String((state.profile || {})[k] || "") } catch (e) { return "" } }
+  function S(who) { try { return String((state[who] && state[who].avatar) || "") } catch (e) { return "" } }
+
+  var T = [
+    ["#me-av", function () { return P("meAvatar") || S("me") }],
+    ["#avatar-me", function () { return S("me") }],
+    ["#cp2-av-me", function () { return P("cpMeAvatar") || S("me") }],
+    ["#cp2-chat-me-av", function () { return P("cpMeAvatar") || S("me") }],
+    ["#cp2-block-av", function () { return P("cpMeAvatar") || S("me") }],
+    ["#cal-diary-av", function () { return P("cardMeAvatar") || S("me") }],
+    ["#call-avatar", function () { return S("me") }],
+    ["#call-mini-avatar", function () { return S("me") }],
+    ["#avatar-partner", function () { return S("partner") }],
+    ["#top-avatar-partner", function () { return P("partnerAvatar") || S("partner") }],
+    ["#cp2-av-partner", function () { return P("cpPartnerAvatar") || S("partner") }],
+    ["#cp2-chat-partner-av", function () { return P("cpPartnerAvatar") || S("partner") }]
   ];
 
-  function val(who) {
-    try {
-      if (who === "me") return String((state.me && (state.me.avatar || state.me.av)) || "");
-      return String((state.partner && (state.partner.avatar || state.partner.av)) || "");
-    } catch (e) { return "" }
-  }
   function isImg(v) { return /^data:image\//i.test(v) || /^blob:/i.test(v) || /^https?:\/\//i.test(v) }
 
   function apply(el, v) {
@@ -55,29 +51,31 @@
   }
 
   function run() {
-    for (var i = 0; i < IMG_TARGETS.length; i++) {
-      var sel = IMG_TARGETS[i][0], v = val(IMG_TARGETS[i][1]);
-      if (!isImg(v)) continue;
-      var el = document.querySelector(sel);
-      if (el) apply(el, v);
+    for (var i = 0; i < T.length; i++) {
+      var el = document.querySelector(T[i][0]);
+      var v = T[i][1]();
+      if (el && isImg(v)) apply(el, v);
     }
   }
   window.__e11AvSyncRun = run;
 
-  /* 视图切换、点击、数据保存后就同步一次（很轻，只比字符串） */
-  ["click", "touchend", "visibilitychange"].forEach(function (t) {
-    document.addEventListener(t, function () { setTimeout(run, 120) }, true);
-  });
-  if (window.MutationObserver) {
-    try {
-      new MutationObserver(function () {
-        if (run.__q) return;
-        run.__q = 1;
-        setTimeout(function () { run.__q = 0; run() }, 200);
-      }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
-    } catch (e) {}
-  }
-  document.addEventListener("DOMContentLoaded", function () { setTimeout(run, 400) });
-  setTimeout(run, 1200);
-  setTimeout(run, 3000);
+  document.addEventListener("click", function (e) {
+    var t = e.target;
+    if (t && t.closest && (t.closest("#file-me-av") || t.closest("#cal-diary-av") || t.closest("#me-av") || t.closest("#cp2-av"))) {
+      setTimeout(run, 400); setTimeout(run, 1200);
+    }
+  }, true);
+  document.addEventListener("change", function (e) {
+    if (e.target && e.target.id === "file-me-av") { setTimeout(run, 350); setTimeout(run, 1200); }
+  }, true);
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) setTimeout(run, 500) });
+  try {
+    var mo = new MutationObserver(function () { run() });
+    setTimeout(function () {
+      var desk = document.getElementById("me-page-1") || document.body;
+      try { mo.observe(desk, { childList: true, subtree: true }) } catch (e) {}
+    }, 3000);
+  } catch (e) {}
+  setTimeout(run, 1500);
+  setInterval(run, 4000);
 })();
