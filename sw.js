@@ -4,7 +4,7 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r366";
+const E11_BUILD = "2026-12-24v384r367";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
@@ -148,7 +148,7 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
 
   if (req.mode === "navigate") {
-    /* r324：改网络优先（3.2 秒没回应才用缓存）。
+    /* r367：有缓存时最多等网络 0.9 秒，超时立刻用缓存开屏（版本更新仍由页面侧 autoupdate 比对 ver.json 后硬跳）。
        之前是"有缓存就直接返回缓存"，结果页面永远停在上一版，
        推多少版用户都看不到。宁可多等几百毫秒，也要保证打开就是最新。 */
     e.respondWith((async () => {
@@ -158,7 +158,7 @@ self.addEventListener("fetch", (e) => {
       try {
         const net = await Promise.race([
           fetch(req, { cache: "no-store" }),
-          new Promise((_, rej) => setTimeout(() => rej(new Error("e11-timeout")), 3200)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error("e11-timeout")), 900)),
         ]);
         if (net && net.ok) {
           try { await cache.put(E11_INDEX, net.clone()); } catch (_) {}
