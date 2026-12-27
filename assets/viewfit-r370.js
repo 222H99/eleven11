@@ -64,6 +64,9 @@
       st.textContent = [
         "html,body{overscroll-behavior-y:none}",
         "body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:env(safe-area-inset-bottom,0px);background:var(--bg,#fff);pointer-events:none;z-index:0}",
+        "html body #view-me>.me-scroll{height:calc(var(--e11-app-h,100vh) - 24px)!important;max-height:calc(var(--e11-app-h,100vh) - 24px)!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch}",
+        "html body #view-settings{display:flex!important;flex-direction:column!important;height:var(--e11-app-h,100%)!important;overflow:hidden!important}",
+        "html body #view-settings>#e11s-home{flex:1 1 auto!important;min-height:0!important;height:auto!important;overflow-y:auto!important;-webkit-overflow-scrolling:touch;padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))!important}",
         ".e11s .e11s-home{padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))!important}",
         "html body .e11s .e11s-home{padding-bottom:calc(10px + env(safe-area-inset-bottom,0px))!important}",
         ".set-pages>.set-page{padding-bottom:calc(14px + env(safe-area-inset-bottom,0px))}"
