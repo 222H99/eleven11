@@ -1,14 +1,10 @@
-/* r375：所有机型同一套屏幕适配（在 r374 基础上只做“贴合屏幕”，不改变任何交互与视觉）
-   要点：
-   1) 页面高度严格等于当前可视区：优先 visualViewport（iOS 地址栏收起/展开不派发 resize 也能跟上），
-      再用 100dvh 兜底，任何机型都不会出现“顶栏上方、底栏下方空一片”；
-   2) app 根节点固定贴住视口四边，内容区自己滚；
-   3) 顶部只给刘海/状态栏留 env(safe-area-inset-top)，底部只给 home indicator 留 env(safe-area-inset-bottom)，
-      安全区那条用页面底色填满，不露别的颜色。 */
+/* r376：只做"高度贴合屏幕"，不再插手安全区
+   上一版给顶栏底栏补了 padding-top/bottom，但站点自己已经用 --safe-top / env(safe-area-inset-*) 处理过，
+   于是双层预留，真机上顶栏被顶高、内容往下压，底部就空出一片。这一版把那些覆盖全部去掉，
+   只负责一件事：页面高度严格等于当前可视区（visualViewport 优先，100dvh 兜底）。 */
 (function () {
-  if (window.__fit375) return;
-  window.__fit375 = 1;
-
+  if (window.__fit376) return;
+  window.__fit376 = 1;
   var D = document.documentElement;
 
   function calcH() {
@@ -41,17 +37,13 @@
 
   function css() {
     try {
-      if (document.getElementById("__fit375css")) return;
+      if (document.getElementById("__fit376css")) return;
       var st = document.createElement("style");
-      st.id = "__fit375css";
+      st.id = "__fit376css";
       st.textContent = [
-        ":root{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px)}",
         "html,body{height:100%;overscroll-behavior-y:none}",
-        "#app,#ui-root{position:fixed;left:0;right:0;top:0;bottom:auto;width:100%;height:var(--e11-app-h,100dvh);max-height:100dvh}",
-        "@supports not (height:100dvh){#app,#ui-root{height:var(--e11-app-h,100%);max-height:var(--e11-app-h,100%)}}",
-        ".topbar,.me-topbar,.ios-nav{padding-top:calc(var(--sat) + 2px)}",
-        ".bottombar,#me-dock-wrap{padding-bottom:calc(var(--sab) + 6px)}",
-        "body::after{content:'';position:fixed;left:0;right:0;bottom:0;height:var(--sab);background:var(--bg,#fff);pointer-events:none;z-index:0}"
+        "#app{height:var(--e11-app-h,100dvh);max-height:100dvh;overflow:hidden}",
+        "@supports not (height:100dvh){#app{height:var(--e11-app-h,100%);max-height:var(--e11-app-h,100%)}}"
       ].join("\n");
       (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
@@ -70,9 +62,7 @@
     } catch (e) {}
   }
 
-  css();
-  listen();
-  sync();
+  css(); listen(); sync();
   [30, 200, 600, 1500, 3000].forEach(function (t) { setTimeout(sync, t) });
   setInterval(function () { if (!document.hidden) sync() }, 1500);
 })();
