@@ -8,7 +8,10 @@
     'html{-webkit-text-size-adjust:100%!important;text-size-adjust:100%!important}',
     /* 2) 任何情况下都不许横向溢出（横向箭头一样滑出去的那种） */
     'html,body{overflow-x:hidden}',
-    '.me-scroll,#me-pager,.me-page{overflow-x:clip}',
+    /* r383：千万不能动 #me-pager —— 它是横向 scroll-snap 分页容器，
+       给它 overflow-x:clip/hidden 会让手指横滑失效，表现就是"只剩第一页"。
+       只把外层滚动容器的横向溢出拦住即可。 */
+    '.me-scroll{overflow-x:hidden}',
     /* 3) 首页卡片基础抗挤：允许收缩，别撑出父容器 */
     '.me-widget,.me-showcase,.me-side,.me-photos{min-width:0;box-sizing:border-box;max-width:100%}',
     /* 4) 溢出兜底：只在 html.e11-narrow 时生效 */

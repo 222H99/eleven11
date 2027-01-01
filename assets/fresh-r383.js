@@ -1,9 +1,12 @@
-/* r382：保证「一上线就是新版本」
+/* r383：保证「一上线就是新版本」（含旧 PWA 自救）
    思路（不依赖 SW 自己换版快不快）：
    1) 自校：页面 meta 的 app-build 与实际跑起来的脚本版本（__E11_BUILD，来自 js-009.js）
       不一致，说明 HTML 与脚本是两次不同版本拼出来的 —— 立刻带随机参数硬跳一次拿干净的新壳。
    2) SW 就绪后主动 update()，让新 sw.js 尽早装上（新版 sw.js 会自己清旧壳缓存）。
    3) 打开前 8 秒内发现远端 ver.json 更新 → 直接硬跳（刚打开时跳不会有感知，绝不打断使用）。
+   4) r383：如果发现「页面版本 != 脚本版本」而且已经跳过一次还是不一致，
+      说明本机的 Service Worker 还在用旧壳（老 SW 会忽略 ?v= 直接把旧文件吐出来），
+      这时直接注销 SW + 删掉 e11-shell-* 壳缓存，再重载一次从网络拿全套新文件。
    限制：每个会话最多自动跳 2 次，避免弱网下反复重载。 */
 (function () {
   if (window.__e11Fresh382) return;
@@ -32,11 +35,39 @@
     } catch (e) { return false; }
   }
 
+  /* 清壳：注销 SW + 删掉页面壳缓存（备份、背景图缓存不动），再用随机参数重载 */
+  function nuke(tag) {
+    (async function () {
+      try {
+        if ("serviceWorker" in navigator) {
+          var rs = await navigator.serviceWorker.getRegistrations();
+          for (var i = 0; i < rs.length; i++) { try { await rs[i].unregister(); } catch (e) {} }
+        }
+      } catch (e) {}
+      try {
+        if (window.caches && caches.keys) {
+          var ks = await caches.keys();
+          for (var j = 0; j < ks.length; j++) {
+            if (ks[j].indexOf("e11-shell-") === 0) { try { await caches.delete(ks[j]); } catch (e) {} }
+          }
+        }
+      } catch (e) {}
+      go(tag || "nuke");
+    })();
+    return true;
+  }
+
   /* 1) 自校：HTML 版本 != 正在跑的脚本版本 → 是一次混装，重拿一份 */
   function selfHeal() {
     var m = meta(), b = core();
     if (!m || !b) return false;
-    if (num(m) > 0 && num(b) > 0 && num(m) !== num(b)) return go("mix");
+    if (num(m) > 0 && num(b) > 0 && num(m) !== num(b)) {
+      var n = 0;
+      try { n = Number(sessionStorage.getItem(K_HEAL) || 0); } catch (e) {}
+      /* 已经软跳过一次还是半新半旧 → 旧 SW 在拦资源，直接清壳重来 */
+      if (n >= 1) return nuke("mix2");
+      return go("mix");
+    }
     return false;
   }
 
