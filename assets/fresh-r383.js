@@ -103,10 +103,11 @@
   try {
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.ready.then(function (reg) {
-        try { reg.update(); } catch (e) {}
+    function __e11Upd(reg){ if(!reg) return; try{ if(reg.installing||reg.waiting) return; var p=reg.update(); if(p&&p.catch)p.catch(function(){}); }catch(e){} } 
+        __e11Upd(reg);
         setInterval(function () {
           if (document.hidden) return;
-          try { reg.update(); } catch (e) {}
+          __e11Upd(reg);
         }, 5 * 60 * 1000);
       }).catch(function () {});
     }

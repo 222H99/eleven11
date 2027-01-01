@@ -242,10 +242,11 @@
 
   /* 3) 主动检查 + 周期检查 */
   navigator.serviceWorker.ready.then(function (reg) {
-    try { reg.update() } catch (e) {}
+    function __e11Upd(reg){ if(!reg) return; try{ if(reg.installing||reg.waiting) return; var p=reg.update(); if(p&&p.catch)p.catch(function(){}); }catch(e){} } 
+    __e11Upd(reg);
     setInterval(function () {
       if (document.hidden) return;
-      try { reg.update() } catch (e) {}
+      __e11Upd(reg);
     }, 10 * 60 * 1000);
     reg.addEventListener("updatefound", function () {
       var w = reg.installing;
@@ -262,7 +263,7 @@
      后台常驻时仍然只提示，绝不自己刷新。 */
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) return;
-    try { navigator.serviceWorker.getRegistration().then(function (r) { r && r.update() }) } catch (e) {}
+    try { navigator.serviceWorker.getRegistration().then(function (r) { try { var __u2 = r && r.update(); if (__u2 && __u2.catch) __u2.catch(function(){}) } catch (e) {} }).catch(function(){}) } catch (e) {}
     whenIdle(function () {
       var p = window.__pendingBuild;
       if (!p) return;

@@ -2119,13 +2119,51 @@ try{setInterval(async function(){try{if(!window.__e11UserActed)return;var o=awai
       var tx=db.transaction(ST,"readonly"),q=tx.objectStore(ST).getAllKeys();
       q.onsuccess=function(){try{db.close()}catch(e){}res(q.result||[])};
       q.onerror=function(){res([])}})})}
+    function __e11CollectLS(){
+      var out={};
+      try{var m=window.__E11LS&&window.__E11LS.mem;
+        if(m&&typeof m==="object"){for(var k in m){if(Object.prototype.hasOwnProperty.call(m,k)){var v=m[k];if(v==null)continue;out[k]=typeof v==="string"?v:String(v);}}}
+      }catch(e){}
+      try{var st=(window.__E11LS&&window.__E11LS.native)||null;
+        if(!st&&!(window.__E11LS&&window.__E11LS.isIdb))st=window.localStorage;
+        if(st&&typeof st.length==="number"){for(var i=0;i<st.length;i++){var k2=st.key(i);if(!k2||(k2 in out))continue;var v2=st.getItem(k2);if(v2!=null)out[k2]=String(v2);}}
+      }catch(e){}
+      return out;
+    }
+    /* r384：数据实际住在 IDB e11ls_v1 的 ls:* 里，localStorage 只是代理；
+       快照必须把这些键也扫进来，否则存出来就是空壳 —— 旧版升级前"自动备份"
+       一直是空的，这也是"更新后数据没了"救不回来的原因 */
+    function __e11CollectIdb(){
+      return new Promise(function(res){
+        try{
+          var q=indexedDB.open("e11ls_v1");
+          q.onerror=function(){res({})};
+          q.onsuccess=function(){
+            var db=q.result,out={};
+            try{
+              var rq=db.transaction("kv").objectStore("kv").openCursor();
+              rq.onerror=function(){try{db.close()}catch(e){}res(out)};
+              rq.onsuccess=function(){var c=rq.result;
+                if(!c){try{db.close()}catch(e){}res(out);return;}
+                try{var k=String(c.key);if(k.indexOf("ls:")===0){var v=c.value;out[k.slice(3)]=typeof v==="string"?v:String(v);}}catch(e){}
+                c.continue();};
+            }catch(e){try{db.close()}catch(_){}res({});}
+          };
+        }catch(e){res({});}
+      });
+    }
     function snap(tag){
-      var data={};try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);data[k]=localStorage.getItem(k)}}catch(e){}
-      var payload={build:tag,ts:Date.now(),ls:data};
+      var base=__e11CollectLS();
+      return __e11CollectIdb().then(function(extra){
+        try{for(var k in extra){if(!(k in base))base[k]=extra[k];}}catch(e){}
+        var payload={build:tag,ts:Date.now(),ls:base,n:(function(){var c=0;try{c=Object.keys(base).length}catch(e){}return c})()};
+        return payload;
+      }).then(function(payload){
       return put("snap:"+tag,payload).then(function(){return keys()}).then(function(ks){
         var mine=ks.filter(function(k){return k.indexOf("snap:")===0}).sort();
         var drop=mine.slice(0,Math.max(0,mine.length-2));
         return Promise.all(drop.map(function(k){return del(k)}));
+      });
       });
     }
     window.__e11RestorePreUpdate=function(tag,opts){
@@ -2138,13 +2176,14 @@ try{setInterval(async function(){try{if(!window.__e11UserActed)return;var o=awai
           var n=0,force=!!(opts&&opts.force);
           for(var k in v.ls){try{var cur=localStorage.getItem(k);
             if(force?cur!==v.ls[k]:cur===null){localStorage.setItem(k,v.ls[k]);n++}}catch(e){}}
+          try{if(window.__E11LS&&window.__E11LS.flush)window.__E11LS.flush()}catch(e){}
           res({ok:true,build:v.build,restored:n})};
         q2.onerror=function(){res({ok:false,msg:"读取失败"})}})})});
     };
     window.__e11ListPreUpdate=function(){return keys().then(function(ks){return ks.filter(function(k){return k.indexOf("snap:")===0})})};
     if(last&&last!==BUILD){
       snap(last).then(function(){try{localStorage.setItem(SEEN,BUILD)}catch(e){};window.__e11LastSnapTag=last}).catch(function(){});
-    }else if(!last){try{localStorage.setItem(SEEN,BUILD);if(localStorage.length>3)snap("legacy")}catch(e){}}
+    }else if(!last){try{localStorage.setItem(SEEN,BUILD);var __nn=0;try{__nn=Object.keys(__e11CollectLS()).length}catch(e){}if(__nn>3)snap("legacy")}catch(e){}}
   }catch(e){}
 })();
 
