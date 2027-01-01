@@ -4,7 +4,7 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r381";
+const E11_BUILD = "2026-12-24v384r382";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
@@ -174,11 +174,14 @@ self.addEventListener("fetch", (e) => {
   /* version.json / sw.js 必须直连网络，否则"检查更新"永远读到旧版本号 */
   if (/\/(version\.json|sw\.js)$/i.test(url.pathname)) return;
 
-  /* 同源静态资源：先给缓存（秒开），后台静默刷新，下次打开即最新 */
+  /* 同源静态资源：先给缓存（秒开），后台静默刷新，下次打开即最新
+     r382：缓存键改成「完整 URL（含 ?v=构建号）」，不再 ignoreSearch。
+     index.html 里所有 assets 引用都带 ?v=<build>，所以换版后新 HTML 引出的
+     新 URL 一定缓存未命中 → 直接走网络拿新文件，不依赖 SW 自己先换版。 */
   if (/\.(js|css|png|jpg|jpeg|webp|svg|woff2?)$/i.test(url.pathname)) {
     e.respondWith((async () => {
       const cache = await caches.open(E11_CACHE);
-      const hit = await cache.match(req, { ignoreSearch: true });
+      const hit = await cache.match(req);
       const net = fetch(req).then((r) => {
         if (r && r.ok) { try { cache.put(req, r.clone()); } catch (_) {} }
         return r;

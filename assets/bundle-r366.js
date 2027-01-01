@@ -322,7 +322,7 @@ function __notifyIconRaw(){return new Promise(function(t){try{if(__notifyIconCac
          现在等 2.5s，仍然拿不到就自己注册一次再等。 */
       if(t)return t;
       try{
-        if(navigator.serviceWorker.register)return navigator.serviceWorker.register("./sw.js").then(function(){
+        if(navigator.serviceWorker.register)return navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(function(){
           return Promise.race([navigator.serviceWorker.ready.catch(function(){return null}),
             new Promise(function(r){setTimeout(function(){r(null)},1800)})]);
         }).then(function(r){return r||null}).catch(function(){return null});

@@ -19,6 +19,16 @@ j=open('assets/js-009.js',encoding='utf-8').read()
 j2=re.sub(r'window\.__E11_BUILD="[^"]*"','window.__E11_BUILD="'+V+'"',j,count=1)
 assert j2!=j, 'js-009.js 里找不到 __E11_BUILD'
 open('assets/js-009.js','w',encoding='utf-8').write(j2)
+# r382：index.html 里所有 assets 引用都带上 ?v=<build>，
+# 换版后新 HTML 引出的新 URL 必然缓存未命中，打开就是新版本，不看 SW 换版快不快
+s3=open(p,encoding='utf-8').read()
+def tag(m):
+    url=m.group(1)
+    base=url.split('?')[0]
+    if not base.startswith('assets/'): return m.group(0)
+    return '"'+base+'?v='+V+'"'
+q=re.sub(r'"(assets/[A-Za-z0-9._-]+\.(?:js|css))(?:\?[^"]*)?"', lambda m: tag(m), s3)
+open(p,'w',encoding='utf-8').write(q)
 json.dump({"build":V},open('ver.json','w'))
-print('版本 →',V,'（index.html / sw.js / js-009.js / ver.json 四处已同步）')
+print('版本 →',V,'（index.html / sw.js / js-009.js / ver.json + assets 版本号 已同步）')
 PY
