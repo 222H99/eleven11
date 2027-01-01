@@ -114,7 +114,10 @@
       getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null },
       setItem: function (k, v) {
         k = String(k); mem[k] = String(v); delete dels[k]; dirty[k] = 1;
-        if (isCrit(k) || mem[k].length < 8192) nativePut(k, mem[k]);
+        /* r377：只有关键键（密码/锁/标记）同步写一份原生 localStorage；
+           其余键一律只进 IndexedDB，避免同一份数据在两边各存一份、改一处另一处还是旧值。
+           IndexedDB 没就绪时 flush() 会整体回写原生 localStorage，数据不会只留在内存。 */
+        if (isCrit(k)) nativePut(k, mem[k]);
         schedule();
       },
       removeItem: function (k) { k = String(k); delete mem[k]; delete dirty[k]; dels[k] = 1; schedule() },
@@ -261,6 +264,7 @@
     try { console.warn("[r364] 存储切换失败，回退原模式:", err && err.message) } catch (e) {}
     idbReady = true;
     window.__E11LSFallback = 1;
+    try { window.__E11_IDB_FAIL = String((err && err.message) || "idb-unavailable") } catch (_) {}
     tryGo();
   });
 
