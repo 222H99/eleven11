@@ -13,7 +13,7 @@
   var FORCE = /[?&]swipeforce=1/.test(location.search || "");
   var RAIL = 0.35;        /* 越界阻尼 */
   var FLING = 0.32;       /* px/ms，超过就算「轻扫」，必翻一页 */
-  var DECAY = 0.945;      /* 惯性每帧衰减 */
+  var DECAY = 0.90;       /* 惯性每帧衰减（越短滑行越「一页一页」） */
 
   var pager = null;
   function getPager() {
@@ -55,6 +55,9 @@
     stop();
     var pos = p.scrollLeft, vel = v * 16.67, last = performance.now();
     var mx = maxScroll(p), guard = 0;
+    /* 只允许在本页到目标页之间滑，最多出界 24px 做回弹，
+       绝不借惯性冲进下一页再被拉回来（用户明确不要这种「跳过去又弹回来」） */
+    var lo = Math.min(pos, dest) - 24, hi = Math.max(pos, dest) + 24;
     function step(now) {
       var dt = now - last;
       last = now;
@@ -65,8 +68,8 @@
       vel *= Math.pow(DECAY, k);
       if (pos < 0) { pos = pos * 0.5; vel = -vel * 0.35 }
       else if (pos > mx) { pos = mx + (pos - mx) * 0.5; vel = -vel * 0.35 }
-      /* 冲过头太多就别再硬拉，交给吸附 */
-      if ((vel > 0 && pos > dest + w * 0.55) || (vel < 0 && pos < dest - w * 0.55)) vel *= 0.7;
+      if (pos > hi) { pos = hi - (pos - hi) * 0.4; if (vel > 0) vel = 0 }
+      else if (pos < lo) { pos = lo + (lo - pos) * 0.4; if (vel < 0) vel = 0 }
       try { p.scrollLeft = pos } catch (e) {}
       guard++;
       if (Math.abs(vel) > 0.9 && guard < 90) raf = requestAnimationFrame(step);
