@@ -13,17 +13,10 @@
     "e11.lastAccount", "e11.knownDbNames.v1", "e11.buildSeen"];
   function isCrit(k) { return CRIT.indexOf(k) >= 0 }
   function nativePut(k, v) { try { native && native.setItem(k, String(v)) } catch (e) {} }
-  // 构建期写死的分片清单：解析阶段就把它们并行预取，别等内存准备好才开始下载
-  var PRELOAD = ["assets/bundle-r366.js"];
-  (function preload() {
-    try {
-      for (var i = 0; i < PRELOAD.length; i++) {
-        var l = document.createElement("link");
-        l.rel = "preload"; l.as = "script"; l.href = PRELOAD[i];
-        document.head.appendChild(l);
-      }
-    } catch (e) {}
-  })();
+  // r397：预取改到 index.html 的 <head> 里写死（带 ?v=<build> 与 e11-q 引用完全同 URL）。
+  // 原来这里用无版本号 URL 再 preload 一次，浏览器视为两个资源：
+  // 同一份 2.1MB 的 bundle 被下载两遍（首屏白多 2MB）。这里不再重复预取。
+  var PRELOAD = [];
   var native = null;
   try { native = window.localStorage } catch (e) { native = null }
   var mem = {}, dirty = {}, dels = {}, pending = null, db = null, ready = false;
