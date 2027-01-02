@@ -4,30 +4,19 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r426";
+const E11_BUILD = "2026-12-24v384r427";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
 
 self.addEventListener("install", (e) => {
+  /* r427：只缓存主文档。r426 试过把首屏脚本一起预缓存（2.1MB 主包 + 十几个资源），
+     弱网下 install 迟迟装不完、首开反而更慢甚至像"打不开"，这里退回最小动作：
+     install 只拿 HTML，脚本仍走各自的 cache-first，命中即秒开。 */
   e.waitUntil((async () => {
-    let html = "";
     try {
       const c = await caches.open(E11_CACHE);
-      const r = await c.add(new Request(E11_INDEX, { cache: "reload" }));
-      try {
-        const hit = await c.match(E11_INDEX);
-        if (hit) html = await hit.text();
-      } catch (_) {}
-      /* r426：顺手把首屏要用的脚本/样式一起缓存，之后打开就是纯本地读，不再等网络 */
-      try {
-        const list = Array.from(new Set((html.match(/assets\/[A-Za-z0-9._-]+\.(?:js|css)(?:\?v=[^"]+)?/g) || [])));
-        const key = list.find((u) => /bundle-r\d+\.js/.test(u)) || "";
-        const pick = list.filter((u) => u === key).concat(list.filter((u) => u !== key).slice(0, 12));
-        for (const u of pick) {
-          try { await c.add(new Request(u, { cache: "reload" })); } catch (_) {}
-        }
-      } catch (_) {}
+      await c.add(new Request(E11_INDEX, { cache: "reload" }));
     } catch (_) {}
     try { await self.skipWaiting(); } catch (_) {}
   })());
