@@ -110,6 +110,10 @@
     }catch(e){}
     var out=buildCss(p);
     if(!out.length&&!p.vars) return false;
+    try{
+      if(/[?&](noskin|safe)=1/.test(location.search)) return;
+      if(localStorage.getItem('e11.noskin.v1')==='1') return;
+    }catch(e){}
     var st=document.createElement('style'); st.id='e11-skin-custom'; st.textContent=out.join('\n');
     (document.body||document.head).appendChild(st);
     document.documentElement.classList.add('e11-skin-on');

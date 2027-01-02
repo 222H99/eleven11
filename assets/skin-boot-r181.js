@@ -1,6 +1,12 @@
 
 /* r181：导入式全局美化，开机前套用（只存在本机） */
 (function(){
+  /* r421：安全模式 —— 美化把界面搞乱时，?safe=1 / ?noskin=1 本次不套皮肤；
+     或者在设置里点过「关闭美化」后（e11.noskin.v1=1）也直接不套 */
+  try{
+    if(/[?&](noskin|safe)=1/.test(location.search)) return;
+    if(localStorage.getItem('e11.noskin.v1')==='1') return;
+  }catch(e){}
   try{
     var raw=localStorage.getItem('e11.skin.v1');
     if(!raw) return;
