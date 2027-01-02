@@ -40,7 +40,7 @@
       };
       r.onsuccess = function () { db = r.result; res(db) };
       r.onerror = function () { rej(r.error || new Error("idb-open")) };
-      setTimeout(function () { if (!db) rej(new Error("idb-timeout")) }, 5000);
+      setTimeout(function () { if (!db) rej(new Error("idb-timeout")) }, 12000);
     });
   }
 
@@ -105,15 +105,64 @@
     pending = setTimeout(function () { pending = null; flush() }, 60);
   }
 
+  /* r413：私聊存档每 4 秒留一份「去掉图片的文字备份」到原生 localStorage。
+     手机 IndexedDB 被系统清掉、隐私模式、打开超时时，靠这份把聊天和设置捡回来。 */
+  var bkLast = 0, bkPending = 0;
+  function bkSlim(force) {
+    var v = mem["privateChat"];
+    if (typeof v !== "string" || v.length < 512) return;
+    var now = Date.now();
+    if (!force && now - bkLast < 1500) {
+      if (!bkPending) bkPending = setTimeout(function () { bkPending = 0; bkSlim() }, 1600);
+      return;
+    }
+    bkLast = now;
+    try {
+      var slim = v.replace(/"data:[^"]{200,}"/g, '""');
+      if (slim.length > 2.6e6) return;      /* 宁可这次不留，也不要写半截 JSON */
+      native && native.setItem("e11.bak.privateChat", slim);
+    } catch (e) {}
+  }
+
+  /* r415：空存档保护 —— 任何一条路径把私聊存档写成「0 条消息」，都把上一份的消息搬回来。
+     只有用户自己按了一键重置（resetLocalOnly=1）才允许真的清空。
+     这是数据丢失的最后一道闸：宁可多留一份，也不要因为某次读库失败把聊天抹掉。 */
+  var MSGK = ["messages", "cards", "letters", "diary", "guestbook", "favorites", "groups", "redpackets", "moments"];
+  function cntMsgs(x) {
+    try { var o = JSON.parse(String(x)); return o && typeof o === "object" && Array.isArray(o.messages) ? o.messages.length : -1 } catch (e) { return -1 }
+  }
+  function eraseAllowed() {
+    try { return /^(1|true)$/.test(String(mem["e11.resetLocalOnly.v1"] || "")) } catch (e) { return false }
+  }
+  function keepMsgs(newV, oldV) {
+    try {
+      var n = JSON.parse(String(newV)), o = JSON.parse(String(oldV));
+      if (!n || typeof n !== "object" || !o || typeof o !== "object") return newV;
+      MSGK.forEach(function (k) {
+        if (Array.isArray(o[k]) && o[k].length && (!Array.isArray(n[k]) || !n[k].length)) n[k] = o[k];
+      });
+      if (o.__savedAt) n.__savedAt = Math.max(Number(n.__savedAt || 0), Number(o.__savedAt || 0));
+      window.__e11EmptyBlocked = (window.__e11EmptyBlocked || 0) + 1;
+      try { console.warn("[r415] 拦下一次空存档写入，已把上一份的消息搬回来") } catch (e) {}
+      return JSON.stringify(n);
+    } catch (e) { return newV }
+  }
+
   function proxy() {
     var P = {
       getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null },
       setItem: function (k, v) {
-        k = String(k); mem[k] = String(v); delete dels[k]; dirty[k] = 1;
+        k = String(k);
+        if (k === "privateChat") {
+          var ov = mem[k];
+          if (ov && cntMsgs(ov) > 0 && cntMsgs(v) === 0 && !eraseAllowed()) v = keepMsgs(v, ov);
+        }
+        mem[k] = String(v); delete dels[k]; dirty[k] = 1;
         /* r377：只有关键键（密码/锁/标记）同步写一份原生 localStorage；
            其余键一律只进 IndexedDB，避免同一份数据在两边各存一份、改一处另一处还是旧值。
            IndexedDB 没就绪时 flush() 会整体回写原生 localStorage，数据不会只留在内存。 */
         if (isCrit(k)) nativePut(k, mem[k]);
+        if (k === "privateChat") bkSlim();
         schedule();
       },
       removeItem: function (k) {
@@ -166,7 +215,17 @@
       keys.forEach(function (k) {
         try {
           var v = native.getItem(k);
-          if (v != null && String(v).length > 8192 && !isCrit(k)) { native.removeItem(k); big++ }
+          if (v == null || String(v).length <= 8192 || isCrit(k)) return;
+          /* r413：删大键之前先留一份「去掉图片后的文字备份」——
+             手机一旦 IndexedDB 打不开/被系统清掉，靠这份就能把聊天和设置捡回来 */
+          if (k === "privateChat") {
+            try {
+              var slim = String(v).replace(/"data:[^"]{200,}"/g, '""');
+              if (slim.length > 2.4e6) slim = slim.slice(0, 2.4e6);
+              native.setItem("e11.bak.privateChat", slim);
+            } catch (e) {}
+          }
+          native.removeItem(k); big++;
         } catch (e) {}
       });
       try { native.setItem("e11.idbMovedAt.v1", String(Date.now())) } catch (e) {}
@@ -254,7 +313,14 @@
         try { var nv = native && native.getItem(ck); if (nv != null) mem[ck] = nv } catch (e) {}
       });
     }
-    return n ? 0 : migrate();
+    if (!n) {
+      try {
+        var bk2 = native && native.getItem("e11.bak.privateChat");
+        if (bk2 && !data.privateChat) { mem.privateChat = String(bk2); try { console.warn("[r413] IndexedDB 是空的，已用本机文字备份恢复") } catch (e) {} }
+      } catch (e) {}
+      return migrate();
+    }
+    return 0;
   }).then(function () {
     if (!install()) throw new Error("install-fail");
     /* r404：老数据里免密标记可能只存在 IDB，这里补一份到原生 localStorage，
@@ -270,14 +336,43 @@
   }).catch(function (err) {
     // 任何异常：不迁移、不拦截，原样跑（localStorage 保持原状，数据不动）
     try { console.warn("[r364] 存储切换失败，回退原模式:", err && err.message) } catch (e) {}
+    /* r413：手里还有文字备份就别让站点以空数据启动（空数据一保存就把真的覆盖了） */
+    try {
+      var bk = native && native.getItem("e11.bak.privateChat");
+      if (bk) {
+        var curPC = null;
+        try { curPC = native.getItem("privateChat") } catch (e1) {}
+        var cntJ = function (x) { try { var o = JSON.parse(x); return Array.isArray(o.messages) ? o.messages.length : 0 } catch (e4) { return -1 } };
+        if (!curPC || cntJ(curPC) < cntJ(bk)) {
+          try {
+            native.setItem("privateChat", bk);
+            window.__e11BkRestored = cntJ(bk);
+            /* 站点启动时对「离站快照」优先级最高，顺手把备份塞进去，
+               这样 IndexedDB 不可用时也能直接进到有消息的界面，而不是空白聊天页 */
+            native.setItem("e11.exit.v1", JSON.stringify({ state: JSON.parse(bk), ts: Date.now(), v: 2, full: 1 }));
+          } catch (e2) {}
+        }
+      }
+    } catch (e) {}
     idbReady = true;
     window.__E11LSFallback = 1;
+    /* r415：回退模式也走内存镜像，这样空存档保护、flush 到原生都能复用同一套路径 */
+    try {
+      if (native) {
+        for (var fi = 0; fi < native.length; fi++) {
+          var fk = native.key(fi);
+          if (fk && fk.indexOf(PRE) !== 0) { var fv = native.getItem(fk); if (fv != null) mem[fk] = String(fv) }
+        }
+      }
+      install();
+    } catch (eF) {}
     try { window.__E11_IDB_FAIL = String((err && err.message) || "idb-unavailable") } catch (_) {}
     tryGo();
   });
 
   watchParse();
   function emergency() {
+    try { bkSlim(true) } catch (eB) {}
     try {
       Object.keys(dirty).forEach(function (k) { nativePut(k, mem[k]) });
       Object.keys(mem).forEach(function (k) { if (isCrit(k)) nativePut(k, mem[k]) });
@@ -286,5 +381,5 @@
   }
   window.addEventListener("pagehide", emergency);
   window.addEventListener("beforeunload", emergency);
-  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") { try { flush() } catch (e) {} } });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "hidden") { try { bkSlim(true) } catch (eB) {} try { flush() } catch (e) {} } });
 })();
