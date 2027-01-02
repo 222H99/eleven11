@@ -107,7 +107,41 @@
 
   /* r413：私聊存档每 4 秒留一份「去掉图片的文字备份」到原生 localStorage。
      手机 IndexedDB 被系统清掉、隐私模式、打开超时时，靠这份把聊天和设置捡回来。 */
-  var bkLast = 0, bkPending = 0;
+  /* r419：本机文字快照改成 3 个槽轮转，坏数据不许挤掉好快照 */
+  var bkLast = 0, bkPending = 0, SLOT_N = 3, SLOT_MAX = 9e5;
+  function slotKey(i) { return "e11.bak.pc." + i }
+  function slotMeta() {
+    var out = [];
+    for (var i = 0; i < SLOT_N; i++) {
+      var raw = null;
+      try { raw = native.getItem(slotKey(i)) } catch (e) { raw = null }
+      var m = { i: i, len: 0, msgs: -1, cards: -1, letters: -1, at: 0, exists: !!raw };
+      if (raw) {
+        m.len = raw.length;
+        try {
+          var o = parseJson(raw);
+          m.msgs = Array.isArray(o.messages) ? o.messages.length : -1;
+          m.cards = Array.isArray(o.cards) ? o.cards.length : -1;
+          m.letters = Array.isArray(o.letters) ? o.letters.length : -1;
+          m.at = Number(o.__savedAt || o.__bkAt || 0);
+        } catch (e) { m.msgs = -2 }
+      }
+      out.push(m);
+    }
+    return out;
+  }
+  function slotWrite(i, slim) {
+    try { native.setItem(slotKey(i), slim); return true } catch (e) {
+      /* 配额满了：先腾最旧的一份再试一次 */
+      try {
+        var mt = slotMeta(), victim = -1, oldest = Infinity;
+        mt.forEach(function (m) { if (m.exists && m.i !== i && m.at < oldest) { oldest = m.at; victim = m.i } });
+        if (victim >= 0) native.removeItem(slotKey(victim));
+        native.setItem(slotKey(i), slim);
+        return true;
+      } catch (e2) { return false }
+    }
+  }
   function bkSlim(force) {
     var v = mem["privateChat"];
     if (typeof v !== "string" || v.length < 512) return;
@@ -118,18 +152,67 @@
     }
     bkLast = now;
     try {
-      var slim = v.replace(/"data:[^"]{200,}"/g, '""');
-      if (slim.length > 2.6e6) return;      /* 宁可这次不留，也不要写半截 JSON */
-      native && native.setItem("e11.bak.privateChat", slim);
+      var slim = cleanJson(v.replace(/"data:[^"]{200,}"/g, '""'));
+      if (slim.length > SLOT_MAX) return;      /* 宁可这次不留，也不要写半截 JSON */
+      var nMsgs = -1;
+      try { nMsgs = (JSON.parse(slim).messages || []).length } catch (e) {}
+      var mt = slotMeta();
+      /* 已经有一份几乎一样的，就不重复占用槽 */
+      var same = false, bestMsgs = -1;
+      mt.forEach(function (m) {
+        if (!m.exists) return;
+        if (Math.abs(m.len - slim.length) <= Math.max(300, slim.length * 0.03) && m.msgs === nMsgs) same = true;
+        if (m.msgs > bestMsgs) bestMsgs = m.msgs;
+      });
+      if (!same) {
+        /* 新数据比最好快照少一半以上（典型是启动读库失败写成空/极少）：只填空槽，绝不挤掉好快照 */
+        var shrink = nMsgs >= 0 && bestMsgs >= 3 && nMsgs < bestMsgs * 0.5;
+        var cand = -1;
+        if (shrink) {
+          for (var a = 0; a < SLOT_N; a++) { if (!mt[a].exists) { cand = a; break } }
+          if (cand >= 0) slotWrite(cand, slim);
+        } else {
+          var oldest = Infinity;
+          mt.forEach(function (m) {
+            if (!m.exists) { if (cand < 0) cand = m.i }
+            else if (m.at < oldest) { oldest = m.at; cand = m.i }
+          });
+          if (cand < 0) cand = 0;
+          slotWrite(cand, slim);
+        }
+      }
+      try { native.setItem("e11.bak.privateChat", slim) } catch (e) {}
     } catch (e) {}
   }
+  /* r419：本机快照里最好的一份（条数最多、时间最新），给启动兜底和手动找回共用 */
+  function bestSlot() {
+    var mt = slotMeta(), best = null;
+    mt.forEach(function (m) {
+      if (!m.exists || m.msgs < 0) return;
+      if (!best || m.msgs > best.msgs || (m.msgs === best.msgs && m.at > best.at)) best = m;
+    });
+    if (!best) return null;
+    try { return { meta: best, raw: native.getItem(slotKey(best.i)) } } catch (e) { return null }
+  }
+  window.__e11SlotMeta = slotMeta;
+  window.__e11BestSlot = bestSlot;
 
   /* r415：空存档保护 —— 任何一条路径把私聊存档写成「0 条消息」，都把上一份的消息搬回来。
      只有用户自己按了一键重置（resetLocalOnly=1）才允许真的清空。
      这是数据丢失的最后一道闸：宁可多留一份，也不要因为某次读库失败把聊天抹掉。 */
   var MSGK = ["messages", "cards", "letters", "diary", "guestbook", "favorites", "groups", "redpackets", "moments"];
+  /* r419：站点存档里偶尔会出现裸 undefined（"avatar":undefined），
+     这样的字符串 JSON.parse 一定失败 —— 备份能存却谁也恢复不了。
+     所有写入/解析前先把它清成合法 JSON。 */
+  function cleanJson(s) {
+    if (typeof s !== "string" || s.indexOf("undefined") < 0) return s;
+    return s.replace(/(:\s*)undefined(?=[,}\]])/g, "$1null").replace(/,undefined(?=[,}\]])/g, "");
+  }
+  function parseJson(s) {
+    try { return JSON.parse(cleanJson(String(s))) } catch (e) { try { return JSON.parse(String(s)) } catch (e2) { return null } }
+  }
   function cntMsgs(x) {
-    try { var o = JSON.parse(String(x)); return o && typeof o === "object" && Array.isArray(o.messages) ? o.messages.length : -1 } catch (e) { return -1 }
+    try { var o = parseJson(x); return o && typeof o === "object" && Array.isArray(o.messages) ? o.messages.length : -1 } catch (e) { return -1 }
   }
   function eraseAllowed() {
     try { return /^(1|true)$/.test(String(mem["e11.resetLocalOnly.v1"] || "")) } catch (e) { return false }
@@ -155,6 +238,7 @@
         k = String(k);
         if (k === "privateChat") {
           var ov = mem[k];
+          v = cleanJson(String(v));
           if (ov && cntMsgs(ov) > 0 && cntMsgs(v) === 0 && !eraseAllowed()) v = keepMsgs(v, ov);
         }
         mem[k] = String(v); delete dels[k]; dirty[k] = 1;
@@ -220,7 +304,7 @@
              手机一旦 IndexedDB 打不开/被系统清掉，靠这份就能把聊天和设置捡回来 */
           if (k === "privateChat") {
             try {
-              var slim = String(v).replace(/"data:[^"]{200,}"/g, '""');
+              var slim = cleanJson(String(v).replace(/"data:[^"]{200,}"/g, '""'));
               if (slim.length > 2.4e6) slim = slim.slice(0, 2.4e6);
               native.setItem("e11.bak.privateChat", slim);
             } catch (e) {}
@@ -329,6 +413,18 @@
       CRIT.forEach(function (ck) {
         if (Object.prototype.hasOwnProperty.call(mem, ck)) nativePut(ck, mem[ck]);
       });
+    } catch (e) {}
+    /* r419：主存档是空的/极少（典型是本次启动读库失败写成空），而本机快照里有更多 → 自动用最好那份顶上 */
+    try {
+      if (!eraseAllowed()) {
+        var curN = cntMsgs(mem["privateChat"]);
+        var bs = bestSlot();
+        if (bs && bs.meta.msgs > 0 && (curN < 0 || curN < Math.max(1, Math.floor(bs.meta.msgs * 0.5)))) {
+          mem["privateChat"] = bs.raw;
+          window.__e11BkRestored = bs.meta.msgs;
+          try { console.warn("[r419] 主存档为空/极少，已用本机快照还原 " + bs.meta.msgs + " 条") } catch (e) {}
+        }
+      }
     } catch (e) {}
     ready = true;
     idbReady = true;
