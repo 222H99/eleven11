@@ -120,7 +120,12 @@
         if (isCrit(k)) nativePut(k, mem[k]);
         schedule();
       },
-      removeItem: function (k) { k = String(k); delete mem[k]; delete dirty[k]; dels[k] = 1; schedule() },
+      removeItem: function (k) {
+        k = String(k); delete mem[k]; delete dirty[k]; dels[k] = 1;
+        /* r392：关键键在原生里也有一份，只删镜像会让「已清除」的标记在重启后复活 */
+        if (isCrit(k)) { try { native && native.removeItem(k) } catch (e) {} }
+        schedule()
+      },
       clear: function () {
         Object.keys(mem).forEach(function (k) { dels[k] = 1 });
         mem = {}; dirty = {}; schedule();

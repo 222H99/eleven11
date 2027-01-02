@@ -48,15 +48,27 @@
 
   function unlock() {
     scrub();
+    try { sessionStorage.setItem("e11.justUnlocked.v1", String(Date.now())); } catch (e) {}
     try { if (window.state && state.settings) { state.settings.unlocked = true; state.settings.entryPwd = DEF } } catch (e) {}
     try { window.__lockPassed = 1 } catch (e) {}
-    try { document.documentElement.setAttribute("data-gate", "home") } catch (e) {}
+    /* r393：原来这里先把 data-gate 设成 home，导致后面 __afterLockPass 里
+       gateswap 的「lock → 声明 → 开屏」分支永远进不去 —— 第一次打开就少了声明页和开屏。
+       现在只把密码页收起来，gate 交回 gateswap 按流程走。 */
     try {
       var l = document.getElementById("lock-screen");
       if (l) { l.classList.remove("show"); l.style.setProperty("display", "none", "important") }
     } catch (e) {}
     try { var i = document.getElementById("lock-input"); if (i) { i.value = ""; i.blur() } } catch (e) {}
     try { if (typeof window.__afterLockPass === "function") window.__afterLockPass() } catch (e) {}
+    /* 兜底：400ms 后如果还卡在 lock（声明页没起来），再直接进站 */
+    setTimeout(function () {
+      try {
+        if (document.documentElement.getAttribute("data-gate") === "lock") {
+          document.documentElement.setAttribute("data-gate", "home");
+          try { document.body.setAttribute("data-gate", "home") } catch (e) {}
+        }
+      } catch (e) {}
+    }, 400);
     try { if (typeof window.save === "function") window.save() } catch (e) {}
     try { window.__e11PersistNow && window.__e11PersistNow() } catch (e) {}
   }
@@ -64,8 +76,8 @@
   function handle(ev) {
     var inp = document.getElementById("lock-input");
     if (!inp || !norm(inp.value)) return false;
-    if (isRight(inp.value)) { ev.preventDefault(); ev.stopPropagation(); unlock(); return true }
-    ev.preventDefault(); ev.stopPropagation();
+    if (isRight(inp.value)) { ev.preventDefault(); ev.stopImmediatePropagation(); unlock(); return true }
+    ev.preventDefault(); ev.stopImmediatePropagation();
     inp.value = "";
     try { inp.focus({ preventScroll: true }) } catch (e) {}
     toast("密码是 102611");

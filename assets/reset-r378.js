@@ -66,6 +66,8 @@
     }catch(e){}
     try{ if(window.db && window.db.name) map[window.db.name] = 1; }catch(e){}
     map['e11ls_v1'] = 1;
+    map['e11preupd'] = 1;
+    map['e11-photo-vault'] = 1;
     return Object.keys(map);
   }
 
@@ -104,14 +106,47 @@
 
   function timeout(ms, v){ return new Promise(function(r){ setTimeout(function(){ r(v); }, ms); }); }
 
+  /* r391：重置过程中把存储彻底冻住 —— 否则删库之后站点每秒的自动保存
+     会把内存里的 state 又写回 IDB/原生，看起来就是「点了重置但数据还在」 */
+  function freezeStore(){
+    try{
+      var L = window.__E11LS;
+      if(L){
+        try{ L.mem = {}; }catch(e){}
+        try{ L.flush = function(){}; }catch(e){}
+        /* 掐断 idbboot 的 IndexedDB 连接：不关掉它，deleteDatabase 会被 block，
+           库根本删不掉，下次启动又把老数据读回来 */
+        try{ var d = L.db && L.db(); if(d && d.close) d.close(); }catch(e){}
+      }
+    }catch(e){}
+    try{
+      var P = window.localStorage;
+      if(P){
+        try{ P.setItem = function(){}; }catch(e){}
+        try{ P.removeItem = function(){}; }catch(e){}
+        try{ P.clear = function(){}; }catch(e){}
+      }
+    }catch(e){}
+    try{ if(window.__flushSave) window.__flushSave = function(){}; }catch(e){}
+  }
+
   async function hardReset(){
     window.__e11UserCleared = 1;
     setTimeout(function(){ window.__e11UserCleared = 0; }, 600000);
     try{ window.__restoring = 1; window.__e11CloudPause = 1; window.__e11CloudHold = 1; }catch(e){}
+    freezeStore();
 
     toastSafe('正在清空…');
 
     var dbNames = collectDbNames();
+    /* r391：把浏览器里真实存在的库全部列进来（clear 对活着的连接也有效，
+       所以哪怕 deleteDatabase 被 block，表里的行也会被清掉） */
+    try{
+      if(indexedDB.databases){
+        var allDbs = await Promise.race([ indexedDB.databases(), timeout(1200, []) ]);
+        (allDbs||[]).forEach(function(d){ var n=d&&d.name; if(n && dbNames.indexOf(n)<0) dbNames.push(n); });
+      }
+    }catch(e){}
 
     /* 1) 云端：尽力清，失败也继续清本机（旧版在这里直接停住，导致「点了没反应」） */
     try{
@@ -150,6 +185,49 @@
       }
     }catch(e){}
 
+    /* r391：删完再核查一遍 —— 连接被占住时 deleteDatabase 会静默失败，
+       表现就是「重置完数据还在」，所以这里数一遍行数，>0 就再删一次 */
+    function rowsOf(name){
+      return new Promise(function(res){
+        var fin=false; function r(v){ if(!fin){fin=true;res(v)} }
+        try{
+          var rq=indexedDB.open(name);
+          rq.onupgradeneeded=function(){ try{ rq.transaction.abort(); }catch(e){} r(-1); };
+          rq.onerror=rq.onblocked=function(){ r(-2); };
+          rq.onsuccess=function(){
+            var d=rq.result, names=[], i;
+            try{ for(i=0;i<d.objectStoreNames.length;i++) names.push(d.objectStoreNames[i]); }catch(e){}
+            if(!names.length){ try{d.close()}catch(e){} return r(0); }
+            var total=0, left=names.length, done=function(){ try{d.close()}catch(e){} r(total) };
+            try{
+              var tx=d.transaction(names,'readonly');
+              names.forEach(function(n){
+                var q=tx.objectStore(n).count();
+                q.onsuccess=function(){ total+=q.result; if(--left<=0) done(); };
+                q.onerror=function(){ if(--left<=0) done(); };
+              });
+            }catch(e){ try{d.close()}catch(e2){} r(-3); }
+          };
+        }catch(e){ r(-4); }
+        setTimeout(function(){ r(-5); }, 3000);
+      });
+    }
+    await Promise.race([(async function(){
+      var left=[];
+      for(var i=0;i<dbNames.length;i++){
+        var nm=dbNames[i];
+        try{
+          var c=await rowsOf(nm);
+          if(c>0){
+            await wipeDb(nm);
+            var c2=await rowsOf(nm);
+            if(c2>0) left.push(nm+':'+c2);
+          }
+        }catch(e){}
+      }
+      try{ window.__e11ResetLeft = left; }catch(e){}
+    })(), timeout(5000)]);
+
     /* 5) 缓存（离线包），让下次进来重新拉最新的 */
     try{
       if(window.caches && caches.keys){
@@ -163,7 +241,8 @@
     try{ window.__reset378Log && window.__reset378Log.push('marker-set'); }catch(e){}
 
     toastSafe('已清空，正在回到开屏…');
-    setTimeout(function(){ try{ location.reload(); }catch(e){ location.href = location.pathname; } }, 500);
+    /* r391：用 replace 而不是 reload，避免个别浏览器从内存缓存恢复旧页面再把数据写回 */
+    setTimeout(function(){ try{ location.replace(location.pathname); }catch(e){ location.href = location.pathname; } }, 500);
   }
 
   /* 接管「一键重置」按钮（捕获阶段抢在站点原有处理器之前） */
