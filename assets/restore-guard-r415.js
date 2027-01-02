@@ -8,6 +8,21 @@
   if (window.__e11RestoreGuard) return;
   window.__e11RestoreGuard = 1;
 
+  /* r416：向浏览器申请「持久存储」——拿到之后，系统空间紧张时不会优先清掉本站数据，
+     PWA 装到桌面时多数安卓机还会自动授予。这是比备份更根本的一层。 */
+  (function () {
+    try {
+      if (!navigator.storage || !navigator.storage.persist) return;
+      navigator.storage.persisted().then(function (already) {
+        if (already) { window.__e11Persist = 1; return }
+        navigator.storage.persist().then(function (ok) {
+          window.__e11Persist = ok ? 1 : 0;
+          try { if (!ok) console.warn("[r416] 浏览器没给持久存储，数据仍可能被系统清理") } catch (e) {}
+        }).catch(function () { window.__e11Persist = 0 });
+      }).catch(function () {});
+    } catch (e) {}
+  })();
+
   function cnt(x) {
     try { var o = JSON.parse(String(x || "null")); return o && Array.isArray(o.messages) ? o.messages.length : 0 } catch (e) { return 0 }
   }
