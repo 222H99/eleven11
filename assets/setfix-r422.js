@@ -37,7 +37,13 @@
     s.settings.__ts = Date.now();
     if (window.__e11StateSet) { try { window.__e11StateSet(s) } catch (e) {} }
     persist();
-    try { window.__e11SetFixAt = s.settings.__ts } catch (e) {}
+    try {
+      window.__e11SetFixAt = s.settings.__ts;
+      /* 再存一份「本机最新设置」到独立键：云端/备份怎么合并，开机后都能用这份纠回来 */
+      var pack = {};
+      for (var k2 in s.settings) { if (k2 !== "__ts") pack[k2] = s.settings[k2] }
+      localStorage.setItem("e11.settings.lock.v1", JSON.stringify({ ts: s.settings.__ts, s: pack }));
+    } catch (e) {}
   }
 
   /* 设置页任何输入都算一次修改（气泡内的 input/change 都是冒泡的） */
@@ -58,5 +64,36 @@
     stamp();
   }, 1200);
 
+  /* 开机兜底：本机锁定的设置比当前存档更新 → 用锁定那份覆盖回去（专治「改完又被云端旧值顶回」） */
+  function restoreLock() {
+    var raw = null;
+    try { raw = localStorage.getItem("e11.settings.lock.v1") } catch (e) {}
+    if (!raw) return;
+    var lock = null;
+    try { lock = JSON.parse(raw) } catch (e) { return }
+    if (!lock || !lock.s || !lock.ts) return;
+    var s = nowState();
+    if (!s || !s.settings) return;
+    var curTs = Number(s.settings.__ts) || 0;
+    if (Number(lock.ts) <= curTs) return;
+    var a = null, b = null;
+    try {
+      var o = {};
+      for (var k in s.settings) { if (k !== "__ts") o[k] = s.settings[k] }
+      a = JSON.stringify(o);
+      b = JSON.stringify(lock.s);
+    } catch (e) { return }
+    if (a === b) { s.settings.__ts = Number(lock.ts); return }
+    s.settings = lock.s;
+    s.settings.__ts = Number(lock.ts);
+    if (window.__e11StateSet) { try { window.__e11StateSet(s) } catch (e) {} }
+    persist();
+    lastStr = null;
+    try { toast("已把设置恢复成你最后改的那份") } catch (e) {}
+  }
+  setTimeout(restoreLock, 3600);
+  setTimeout(restoreLock, 8000);
+
   window.__e11SetFixStamp = stamp;
+  window.__e11SetFixRestore = restoreLock;
 })();
