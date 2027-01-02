@@ -108,13 +108,17 @@
     if (on) return;
     on = true;
     window.__e11Scrolling = 1;
+    /* 流畅模式下磨砂本来就不在了，再切 class 只会白白触发一次样式重算 */
+    if (html.classList.contains("e11-lowfx")) return;
     try { html.classList.add("e11-fastfx") } catch (e) {}
   }
   function calm() {
     if (!on) return;
     on = false;
     window.__e11Scrolling = 0;
-    try { html.classList.remove("e11-fastfx") } catch (e) {}
+    if (!html.classList.contains("e11-lowfx")) {
+      try { html.classList.remove("e11-fastfx") } catch (e) {}
+    }
     /* 滚动期间被推迟的聊天重渲染，等手指停下再补一次，避免滚动中被整表重建卡住 */
     if (window.__chatRenderPending) {
       window.__chatRenderPending = 0;
@@ -139,14 +143,29 @@
 
   function applyLow(onLow) {
     try { onLow ? html.classList.add("e11-lowfx") : html.classList.remove("e11-lowfx") } catch (e) {}
+    try { if (onLow) injectLowCss(); else { var x = document.getElementById("e11-lowcss"); x && x.parentNode && x.parentNode.removeChild(x) } } catch (e) {}
     window.__e11LowFx = !!onLow;
     if (onLow) setTimeout(function () { try { enqueue(document.body) } catch (e) {} }, 400);
+  }
+  /* r407：流畅模式下把横向三页提升成各自独立的合成层，
+     滑动时只搬运图层不再逐页重绘；非当前页同时跳过渲染，切回来再补 */
+  function injectLowCss() {
+    if (document.getElementById("e11-lowcss")) return;
+    var st = document.createElement("style");
+    st.id = "e11-lowcss";
+    st.textContent = "#me-pager .me-page{will-change:transform;backface-visibility:hidden;transform:translateZ(0)}";
+    try { (document.head || document.documentElement).appendChild(st) } catch (e) {}
   }
   function slowBySpec() {
     try {
       var c = navigator.hardwareConcurrency || 8, m = navigator.deviceMemory || 8;
       if (c <= 2) return true;
       if (c <= 4 && m <= 4) return true;
+      /* r407：安卓上滚动重绘磨砂的代价远超桌面/iOS（合成路径不同），
+         实测同一页面 6 倍降速下「高清」横滑超标帧是「流畅」的 4 倍以上，
+         所以安卓默认走流畅，宁可少一层毛玻璃也别滑涩；想要毛玻璃进设置点一下即可 */
+      var ua = navigator.userAgent || "";
+      if (/Android/i.test(ua) && c <= 8) return true;
     } catch (e) {}
     return false;
   }

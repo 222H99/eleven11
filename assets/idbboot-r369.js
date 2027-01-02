@@ -9,6 +9,9 @@
   // 这些键永远同步写一份到原生 localStorage：数据再大也不会因为它们被挤掉，
   // 万一 IndexedDB 打不开/被系统清掉，密码、锁状态、设置标记还能立刻读回来。
   var CRIT = ["e11.lockPwd.v1", "e11.pwPass.v1", "e11.lockPwd.bak.v2", "__pwForce", "__pwFixed",
+    /* r404：免密标记与 gate 标记必须同步落原生 localStorage —— gateearly 在 IDB 打开前就要读它，
+       读不到就会每次启动先闪一遍密码页 */
+    "e11.pwDeviceOk.v1", "e11.gate.once.v1",
     "e11.forceLock.v1", "e11.aboutAckLocal.v1", "e11.resetLocalOnly.v1", "e11.localOnly.v1",
     "e11.lastAccount", "e11.knownDbNames.v1", "e11.buildSeen"];
   function isCrit(k) { return CRIT.indexOf(k) >= 0 }
@@ -254,6 +257,13 @@
     return n ? 0 : migrate();
   }).then(function () {
     if (!install()) throw new Error("install-fail");
+    /* r404：老数据里免密标记可能只存在 IDB，这里补一份到原生 localStorage，
+       这样下次启动 gateearly 一开始就能读到，不再闪密码页 */
+    try {
+      CRIT.forEach(function (ck) {
+        if (Object.prototype.hasOwnProperty.call(mem, ck)) nativePut(ck, mem[ck]);
+      });
+    } catch (e) {}
     ready = true;
     idbReady = true;
     tryGo();
