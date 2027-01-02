@@ -4,16 +4,30 @@
    2) 要能自动更新：后台拉 version.json（几百字节）比对构建号，只有真的换版才重新抓一次 HTML 并写缓存；
       新版在“刚打开的那几秒”内自动生效，其它时间只提示“下次打开自动生效”，绝不在用户玩到一半时打断。
    3) 只清自己的页面壳缓存，备份（e11-backup）、背景图（e11-bg）、表情缓存永不删。 */
-const E11_BUILD = "2026-12-24v384r425";
+const E11_BUILD = "2026-12-24v384r426";
 const E11_CACHE = "e11-shell-" + E11_BUILD;
 const E11_INDEX = "./index.html";
 const E11_VERJSON = "./ver.json";
 
 self.addEventListener("install", (e) => {
   e.waitUntil((async () => {
+    let html = "";
     try {
       const c = await caches.open(E11_CACHE);
-      await c.add(new Request(E11_INDEX, { cache: "reload" }));
+      const r = await c.add(new Request(E11_INDEX, { cache: "reload" }));
+      try {
+        const hit = await c.match(E11_INDEX);
+        if (hit) html = await hit.text();
+      } catch (_) {}
+      /* r426：顺手把首屏要用的脚本/样式一起缓存，之后打开就是纯本地读，不再等网络 */
+      try {
+        const list = Array.from(new Set((html.match(/assets\/[A-Za-z0-9._-]+\.(?:js|css)(?:\?v=[^"]+)?/g) || [])));
+        const key = list.find((u) => /bundle-r\d+\.js/.test(u)) || "";
+        const pick = list.filter((u) => u === key).concat(list.filter((u) => u !== key).slice(0, 12));
+        for (const u of pick) {
+          try { await c.add(new Request(u, { cache: "reload" })); } catch (_) {}
+        }
+      } catch (_) {}
     } catch (_) {}
     try { await self.skipWaiting(); } catch (_) {}
   })());
@@ -148,25 +162,33 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
 
   if (req.mode === "navigate") {
-    /* r367：有缓存时最多等网络 0.9 秒，超时立刻用缓存开屏（版本更新仍由页面侧 autoupdate 比对 ver.json 后硬跳）。
-       之前是"有缓存就直接返回缓存"，结果页面永远停在上一版，
-       推多少版用户都看不到。宁可多等几百毫秒，也要保证打开就是最新。 */
+    /* r426：有缓存就 0 等待直接开屏（真机"点开要愣几秒"的主因就是这里每次先等网络）。
+       更新改为后台做：拿新 HTML 写缓存 + 通知页面（页面侧 autoupdate 比对构建号后自动硬跳），
+       所以「打开是秒开」和「打开就是最新版」两者都保住。 */
     e.respondWith((async () => {
       const cache = await caches.open(E11_CACHE);
       const cached = await cache.match(E11_INDEX);
-      try { e.waitUntil(checkUpdate()); } catch (_) {}
-      try {
-        const net = await Promise.race([
-          fetch(req, { cache: "no-store" }),
-          new Promise((_, rej) => setTimeout(() => rej(new Error("e11-timeout")), 900)),
-        ]);
-        if (net && net.ok) {
-          try { await cache.put(E11_INDEX, net.clone()); } catch (_) {}
-          return net;
-        }
-      } catch (_) {}
+      const refresh = (async () => {
+        try {
+          const net = await fetch(req, { cache: "no-store" });
+          if (net && net.ok) {
+            try { await cache.put(E11_INDEX, net.clone()); } catch (_) {}
+            try {
+              const txt = await net.clone().text();
+              const b = buildOf(txt);
+              if (b && b !== E11_BUILD && numOf(b) > numOf(E11_BUILD)) notifyClients(b);
+            } catch (_) {}
+          }
+        } catch (_) {}
+        try { await checkUpdate(); } catch (_) {}
+      })();
+      try { e.waitUntil(refresh); } catch (_) { refresh.catch(() => {}); }
       if (cached) return cached;
-      try { return await fetch(req, { cache: "no-store" }); } catch (_) { return offlineResponse(); }
+      try {
+        const net = await fetch(req, { cache: "no-store" });
+        if (net && net.ok) { try { await cache.put(E11_INDEX, net.clone()); } catch (_) {} return net; }
+      } catch (_) {}
+      return offlineResponse();
     })());
     return;
   }
